@@ -6,11 +6,11 @@
 //
 // It serves the staff-claim-only brokered account lookups and nothing else:
 // no tool that acts with the caller's token and no read of a platform
-// resource goes through the bus. The package only sends requests, on three
+// resource goes through the bus. The package only sends requests, on two
 // subjects, and exports only Connect, Close and the typed lookups with their
 // result and error types. The connection, the generic request and the
 // subject names stay inside it, so no other package of this server can reach
-// the bus. A fourth subject is agreed with the repository's maintainers
+// the bus. A third subject is agreed with the repository's maintainers
 // before it is built (ARCHITECTURE.md). It imports the NATS client and the
 // standard library only.
 package authsvc

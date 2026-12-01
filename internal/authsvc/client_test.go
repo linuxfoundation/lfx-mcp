@@ -76,8 +76,8 @@ func (b *fakeBus) request(ctx context.Context, msg *nats.Msg) (*nats.Msg, error)
 	return &nats.Msg{Subject: msg.Subject, Data: data}, nil
 }
 
-// knownAccountBus answers as an auth service that knows one account: the
-// e-mail jdoe@example.test, the user id auth0|jdoe and the username jdoe.
+// knownAccountBus answers as an auth service that knows one account, with
+// the username jdoe.
 // override[subject] replaces the reply of one subject.
 func knownAccountBus(override map[string]func() ([]byte, error)) *fakeBus {
 	return &fakeBus{reply: func(subject, payload string) ([]byte, error) {
@@ -85,9 +85,7 @@ func knownAccountBus(override map[string]func() ([]byte, error)) *fakeBus {
 			return reply()
 		}
 		switch {
-		case subject == subjectEmailToSub && payload == "jdoe@example.test":
-			return []byte("auth0|jdoe"), nil
-		case subject == subjectAccountRead && (payload == `{"user_id":"auth0|jdoe"}` || payload == `{"username":"jdoe"}`):
+		case subject == subjectAccountRead && payload == `{"username":"jdoe"}`:
 			return []byte(ownerAccountReply), nil
 		case subject == subjectAccountSearch:
 			return []byte(ownerSearchReply), nil
@@ -105,7 +103,7 @@ func fail(err error) func() ([]byte, error) {
 }
 
 // TestWireCopy_MatchesTheOwner pins the restated subjects and wire types to
-// the auth service's: the three subject names, the JSON of each request, and
+// the auth service's: the two subject names, the JSON of each request, and
 // every field of the owner's two replies arriving in the copy. A field
 // renamed upstream fails here instead of showing as an empty field.
 func TestWireCopy_MatchesTheOwner(t *testing.T) {
@@ -113,21 +111,15 @@ func TestWireCopy_MatchesTheOwner(t *testing.T) {
 	client := &Client{bus: bus}
 	ctx := context.Background()
 
-	byEmail, err := client.AccountByEmail(ctx, "jdoe@example.test")
-	if err != nil {
-		t.Fatalf("by e-mail: %v", err)
-	}
-	byUsername, err := client.AccountByUsername(ctx, "jdoe")
+	account, err := client.AccountByUsername(ctx, "jdoe")
 	if err != nil {
 		t.Fatalf("by username: %v", err)
 	}
-	for _, got := range []UserAccount{byEmail, byUsername} {
-		if want := ownerAccount(); !reflect.DeepEqual(got, want) {
-			t.Errorf("account:\n got %+v\nwant %+v", got, want)
-		}
+	if want := ownerAccount(); !reflect.DeepEqual(account, want) {
+		t.Errorf("account:\n got %+v\nwant %+v", account, want)
 	}
 	// Nothing in the owner's reply is lost or renamed on the way back out.
-	raw, err := json.Marshal(accountReadResponse{Success: true, Data: &byEmail})
+	raw, err := json.Marshal(accountReadResponse{Success: true, Data: &account})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -150,11 +142,8 @@ func TestWireCopy_MatchesTheOwner(t *testing.T) {
 		t.Errorf("search reply, re-encoded:\n got %s\nwant %s", raw, ownerSearchReply)
 	}
 
-	// The requests: the three subjects by value and no other, the address as
-	// plain text, then the read by the user id that came back.
+	// The requests: the two subjects by value and no other.
 	wantRequests := []busRequest{
-		{"lfx.auth-service.email_to_sub", "jdoe@example.test"},
-		{"lfx.auth-service.user_account.read", `{"user_id":"auth0|jdoe"}`},
 		{"lfx.auth-service.user_account.read", `{"username":"jdoe"}`},
 		{"lfx.auth-service.user_account.search", `{"query":"jo doe","limit":3}`},
 	}
@@ -163,62 +152,43 @@ func TestWireCopy_MatchesTheOwner(t *testing.T) {
 	}
 }
 
-// lookupFailures is every way one request can fail to complete. None of
-// them is an answer about an account. The unavailable text is the account
-// read's own, so on the e-mail lookup it is one more service error.
+// lookupFailures is every way the account read can fail to complete. None
+// of them is an answer about an account.
 var lookupFailures = []struct {
-	name                    string
-	reply                   func() ([]byte, error)
-	emailReason, readReason string
+	name   string
+	reply  func() ([]byte, error)
+	reason string
 }{
-	{"bus error", fail(nats.ErrNoResponders), ReasonBus, ReasonBus},
-	{"time-out of the bus", fail(nats.ErrTimeout), ReasonTimeout, ReasonTimeout},
-	{"time-out of the context", fail(context.DeadlineExceeded), ReasonTimeout, ReasonTimeout},
-	{"unavailable", reply(`{"success":false,"error":"user account read is unavailable"}`), ReasonService, ReasonUnavailable},
-	{"invalid request", reply(`{"success":false,"error":"invalid request"}`), ReasonService, ReasonService},
-	{"the provider's own error text", reply(`{"success":false,"error":"failed to search user"}`), ReasonService, ReasonService},
-	{"an error that only contains the not-found words", reply(`{"success":false,"error":"user not found in the index yet"}`), ReasonService, ReasonService},
-	{"failure with no error text", reply(`{"success":false}`), ReasonService, ReasonService},
-	{"no success key: unknown subject", reply(`{"error":"unknown subject"}`), ReasonMalformed, ReasonMalformed},
-	{"no success key: the not-found words", reply(`{"error":"user not found"}`), ReasonMalformed, ReasonMalformed},
-	{"not JSON", reply(`{`), ReasonMalformed, ReasonMalformed},
-	{"success with no data", reply(`{"success":true}`), ReasonMalformed, ReasonMalformed},
+	{"bus error", fail(nats.ErrNoResponders), ReasonBus},
+	{"time-out of the bus", fail(nats.ErrTimeout), ReasonTimeout},
+	{"time-out of the context", fail(context.DeadlineExceeded), ReasonTimeout},
+	{"unavailable", reply(`{"success":false,"error":"user account read is unavailable"}`), ReasonUnavailable},
+	{"invalid request", reply(`{"success":false,"error":"invalid request"}`), ReasonService},
+	{"the provider's own error text", reply(`{"success":false,"error":"failed to search user"}`), ReasonService},
+	{"an error that only contains the not-found words", reply(`{"success":false,"error":"user not found in the index yet"}`), ReasonService},
+	{"failure with no error text", reply(`{"success":false}`), ReasonService},
+	{"no success key: unknown subject", reply(`{"error":"unknown subject"}`), ReasonMalformed},
+	{"no success key: the not-found words", reply(`{"error":"user not found"}`), ReasonMalformed},
+	{"not JSON", reply(`{`), ReasonMalformed},
+	{"success with no data", reply(`{"success":true}`), ReasonMalformed},
 }
 
-// TestAccountLookups pins how a reply is read. "No account" is only the
-// exact reply "user not found" to the first request of a lookup, after which
-// nothing more is asked. The same reply to the read that follows a found
-// e-mail, and every reply that is not an answer, is a LookupError with its
-// reason, never ErrNoAccount and never an account.
+// TestAccountLookups pins how the account read's reply is read. "No account"
+// is only the exact reply "user not found". Every reply that is not an
+// answer is a LookupError with its reason, never ErrNoAccount and never an
+// account. One request is made, and nothing is asked twice.
 func TestAccountLookups(t *testing.T) {
-	byEmail := func(c *Client) (UserAccount, error) {
-		return c.AccountByEmail(context.Background(), "jdoe@example.test")
-	}
-	byUsername := func(c *Client) (UserAccount, error) {
-		return c.AccountByUsername(context.Background(), "jdoe")
-	}
 	type testCase struct {
-		name         string
-		lookup       func(*Client) (UserAccount, error)
-		override     map[string]func() ([]byte, error)
-		wantNoAcct   bool
-		wantSubject  string // of the LookupError
-		wantReason   string
-		wantRequests int
+		name       string
+		reply      func() ([]byte, error)
+		wantNoAcct bool
+		wantReason string
 	}
 	cases := []testCase{
-		{name: "e-mail the service does not know", lookup: byEmail,
-			override:   map[string]func() ([]byte, error){subjectEmailToSub: reply(notFoundReply)},
-			wantNoAcct: true, wantRequests: 1},
-		{name: "username the service does not know", lookup: byUsername,
-			override:   map[string]func() ([]byte, error){subjectAccountRead: reply(notFoundReply)},
-			wantNoAcct: true, wantRequests: 1},
-		{name: "e-mail found, then the read does not find the account", lookup: byEmail,
-			override:    map[string]func() ([]byte, error){subjectAccountRead: reply(notFoundReply)},
-			wantSubject: subjectAccountRead, wantReason: ReasonInconsistent, wantRequests: 2},
-		{name: "the error envelope is read before the body", lookup: byUsername,
-			override:    map[string]func() ([]byte, error){subjectAccountRead: reply(`{"success":false,"error":"user account read is unavailable","data":{"username":"jdoe"}}`)},
-			wantSubject: subjectAccountRead, wantReason: ReasonUnavailable, wantRequests: 1},
+		{name: "username the service does not know", reply: reply(notFoundReply), wantNoAcct: true},
+		{name: "the error envelope is read before the body",
+			reply:      reply(`{"success":false,"error":"user account read is unavailable","data":{"username":"jdoe"}}`),
+			wantReason: ReasonUnavailable},
 	}
 	// A found account always carries its two lists: one that is missing or
 	// null is not an account with no e-mails or no logins.
@@ -228,42 +198,22 @@ func TestAccountLookups(t *testing.T) {
 		{"no logins", `{"username":"jdoe","emails":[]}`},
 		{"null logins", `{"username":"jdoe","emails":[],"logins":null}`},
 	} {
-		malformed := map[string]func() ([]byte, error){subjectAccountRead: reply(`{"success":true,"data":` + account.data + `}`)}
-		cases = append(cases,
-			testCase{name: "by username: an account with " + account.name, lookup: byUsername, override: malformed,
-				wantSubject: subjectAccountRead, wantReason: ReasonMalformed, wantRequests: 1},
-			testCase{name: "by e-mail, the read: an account with " + account.name, lookup: byEmail, override: malformed,
-				wantSubject: subjectAccountRead, wantReason: ReasonMalformed, wantRequests: 2},
-		)
+		cases = append(cases, testCase{name: "an account with " + account.name,
+			reply: reply(`{"success":true,"data":` + account.data + `}`), wantReason: ReasonMalformed})
 	}
 	for _, mode := range lookupFailures {
-		cases = append(cases,
-			testCase{name: "by username: " + mode.name, lookup: byUsername,
-				override:    map[string]func() ([]byte, error){subjectAccountRead: mode.reply},
-				wantSubject: subjectAccountRead, wantReason: mode.readReason, wantRequests: 1},
-			testCase{name: "by e-mail, the user id: " + mode.name, lookup: byEmail,
-				override:    map[string]func() ([]byte, error){subjectEmailToSub: mode.reply},
-				wantSubject: subjectEmailToSub, wantReason: mode.emailReason, wantRequests: 1},
-			testCase{name: "by e-mail, the read: " + mode.name, lookup: byEmail,
-				override:    map[string]func() ([]byte, error){subjectAccountRead: mode.reply},
-				wantSubject: subjectAccountRead, wantReason: mode.readReason, wantRequests: 2},
-		)
-	}
-	for _, userID := range []string{"", "auth0|jdoe extra", "auth0|jdoe\x00", strings.Repeat("a", maxUserIDBytes+1)} {
-		cases = append(cases, testCase{name: "by e-mail, a malformed user id", lookup: byEmail,
-			override:    map[string]func() ([]byte, error){subjectEmailToSub: reply(userID)},
-			wantSubject: subjectEmailToSub, wantReason: ReasonMalformed, wantRequests: 1})
+		cases = append(cases, testCase{name: mode.name, reply: mode.reply, wantReason: mode.reason})
 	}
 
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			bus := knownAccountBus(tc.override)
-			got, err := tc.lookup(&Client{bus: bus})
+			bus := knownAccountBus(map[string]func() ([]byte, error){subjectAccountRead: tc.reply})
+			got, err := (&Client{bus: bus}).AccountByUsername(context.Background(), "jdoe")
 			if !reflect.DeepEqual(got, UserAccount{}) {
 				t.Errorf("want no account, got %+v", got)
 			}
-			if len(bus.requests) != tc.wantRequests {
-				t.Errorf("want %d requests, got %v", tc.wantRequests, bus.requests)
+			if len(bus.requests) != 1 {
+				t.Errorf("want 1 request, got %v", bus.requests)
 			}
 			if errors.Is(err, ErrNoAccount) != tc.wantNoAcct {
 				t.Fatalf("error = %v, want ErrNoAccount: %v", err, tc.wantNoAcct)
@@ -275,8 +225,8 @@ func TestAccountLookups(t *testing.T) {
 			if !errors.As(err, &failure) {
 				t.Fatalf("error = %v (%T), want a *LookupError", err, err)
 			}
-			if failure.Subject != tc.wantSubject || failure.Reason != tc.wantReason {
-				t.Errorf("failure = %s on %s, want %s on %s", failure.Reason, failure.Subject, tc.wantReason, tc.wantSubject)
+			if failure.Subject != subjectAccountRead || failure.Reason != tc.wantReason {
+				t.Errorf("failure = %s on %s, want %s on %s", failure.Reason, failure.Subject, tc.wantReason, subjectAccountRead)
 			}
 		})
 	}
@@ -379,14 +329,14 @@ func TestRequests_CarryATraceparentAndATimeout(t *testing.T) {
 		value, _ := ctx.Value(callKey{}).(string)
 		return value
 	}}
-	if _, err := client.AccountByEmail(ctx, "jdoe@example.test"); err != nil {
+	if _, err := client.AccountByUsername(ctx, "jdoe"); err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
 	if _, err := client.SearchAccounts(ctx, "jo doe", 10); err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
-	if len(bus.requests) != 3 {
-		t.Fatalf("want 3 requests, got %v", bus.requests)
+	if len(bus.requests) != 2 {
+		t.Fatalf("want 2 requests, got %v", bus.requests)
 	}
 	for i, req := range bus.requests {
 		if want := (nats.Header{"traceparent": {traceparent}}); !reflect.DeepEqual(bus.headers[i], want) {
@@ -402,7 +352,7 @@ func TestRequests_CarryATraceparentAndATimeout(t *testing.T) {
 	if _, err := client.AccountByUsername(short, "jdoe"); err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
-	if left := bus.timeouts[3]; left <= 0 || left > 2*time.Second {
+	if left := bus.timeouts[2]; left <= 0 || left > 2*time.Second {
 		t.Errorf("a caller's shorter time-out must hold: %v left", left)
 	}
 }
@@ -491,8 +441,8 @@ func TestConnect_NeverWaitsForTheBus(t *testing.T) {
 }
 
 // TestLookups_KeepIdentifiersOutOfErrorsAndLogs pins that a failed lookup's
-// error names the subject and the reason and never the identifier, the user
-// id or the text the auth service wrote, and that this package logs nothing.
+// error names the subject and the reason and never the username, the query
+// or the text the auth service wrote, and that this package logs nothing.
 func TestLookups_KeepIdentifiersOutOfErrorsAndLogs(t *testing.T) {
 	var logs bytes.Buffer
 	prev := slog.Default()
@@ -506,10 +456,10 @@ func TestLookups_KeepIdentifiersOutOfErrorsAndLogs(t *testing.T) {
 		reply(serviceText + " {"),
 		fail(nats.ErrNoResponders),
 	} {
-		for _, subject := range []string{subjectEmailToSub, subjectAccountRead, subjectAccountSearch} {
+		for _, subject := range []string{subjectAccountRead, subjectAccountSearch} {
 			bus := knownAccountBus(map[string]func() ([]byte, error){subject: failure})
 			client := &Client{bus: bus}
-			_, err := client.AccountByEmail(context.Background(), "jdoe@example.test")
+			_, err := client.AccountByUsername(context.Background(), "jdoe")
 			if subject == subjectAccountSearch {
 				_, err = client.SearchAccounts(context.Background(), "jo doe", 10)
 			}

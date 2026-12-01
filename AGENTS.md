@@ -784,21 +784,21 @@ tools (`internal/tools/lf_account.go`).
 - **What the bus is for.** The bus serves these staff-claim-only brokered
   lookups and nothing else. No tool that acts with the caller's token and no
   read of a platform resource goes through it: those go through the LFX APIs,
-  which authorize the caller. A fourth subject is a change to the server's
+  which authorize the caller. A third subject is a change to the server's
   client families and is agreed with the repository's maintainers before it
   is built. When the bus gains per-subject permissions, this client takes a
-  user limited to its three request subjects and its own reply inbox.
-- **Requests only, three subjects.** The package sends requests on
-  `lfx.auth-service.email_to_sub`, `lfx.auth-service.user_account.read` and
+  user limited to its two request subjects and its own reply inbox.
+- **Requests only, two subjects.** The package sends requests on
+  `lfx.auth-service.user_account.read` and
   `lfx.auth-service.user_account.search`. It exports only `Connect`, `Close`
-  and the typed lookups (`AccountByEmail`, `AccountByUsername`,
-  `SearchAccounts`) with the errors they return; the connection, the generic
+  and the typed lookups (`AccountByUsername`, `SearchAccounts`) with the
+  errors they return; the connection, the generic
   request and the subject names are unexported. Tests hold this:
   `TestOnlyThisPackageImportsTheBusLibrary` fails if any other package
   imports the NATS library, `TestThisPackageOnlySendsRequests` if the package
   subscribes, publishes or opens a stream or a key-value store, and
-  `TestRequestSubjectsAreExactlyTheThree` if its source names a fourth
-  subject or sends on anything but one of the three subject constants. The
+  `TestRequestSubjectsAreExactlyTheTwo` if its source names a third
+  subject or sends on anything but one of the two subject constants. The
   package imports the NATS client and the standard library only.
 - **The subjects and wire types are a copy.** `internal/authsvc/wire.go`
   restates the subject names, the reply strings and the wire types of
@@ -826,12 +826,15 @@ tools (`internal/tools/lf_account.go`).
   trace context of the call, or that of a new unsampled trace when the call
   is not traced (`otel.Traceparent`); it is the only header, so baggage and
   every other part of the caller's request stay behind. A whole tool call
-  has a 30 s budget, which covers its one or two requests.
+  has a 30 s budget, which covers its one request.
 - **The two tools are two steps: find, then retrieve.** `search_lf_accounts`
-  is the find step: an LF username from a name or the start of a username
-  (one request, the account search), or from one exact e-mail address (two
-  requests: the e-mail lookup, then the account read by the id it returned;
-  the match carries the username and nothing else). `get_lf_account` is the
+  is the find step: LF usernames from a name, the start of a username, or an
+  e-mail address or its start. It is one request to the account search, with
+  the query as given: the auth service decides what matches, and the server
+  routes nothing and restates none of its matching rules. That search is
+  broad on purpose, so a match found by e-mail is a lead, not proof that the
+  address belongs to the account: the description says so and points to the
+  verified marks that `get_lf_account` shows. `get_lf_account` is the
   retrieve step: the account of one username (one request, the account
   read). The descriptions name the step and the other tool, and the messages
   follow: a match points to `get_lf_account` (`next_step`), and "no account"
@@ -843,21 +846,16 @@ tools (`internal/tools/lf_account.go`).
   other character is sent.
 - **Reading a reply.** The error envelope is read before the body. A lookup
   ends as found, no account or failed. "No account" is only the exact reply
-  `user not found` to the first request of a lookup. The same reply to the
-  account read that follows a found e-mail, any other failure reply, a reply
+  `user not found` to the account read. Any other failure reply, a reply
   with no `success` key, a malformed reply (a found account without its
   `emails` or `logins` list, or a search success without `users`, is one:
   the service always sends the lists), a bus error or a time-out is a
   failure (`*authsvc.LookupError`): the tool answers with a tool error, never
-  with "no account" or an empty list. The user id the e-mail lookup returns
-  stays inside `internal/authsvc`.
+  with "no account" or an empty list.
 - **Volume.** lfx-mcp has no limiter of its own: it runs as stateless pods.
   The auth service handles one request per subject at a time and bounds the
   rate of the two account subjects, per process; no caller is asked to limit
-  volume. A tool call makes one lookup (a search by e-mail makes two
-  requests) and is never retried. The e-mail lookup (`email_to_sub`) is an
-  existing subject, shared with the service's other callers: the server
-  sends one per search by e-mail.
+  volume. A tool call makes one request and is never retried.
 - **Copied, not modelled.** A found account is copied field by field from
   the auth service's reply into a fixed result type
   (`TestLFAccountResultTypes_AreFixed`). The server holds no connection or
@@ -866,8 +864,7 @@ tools (`internal/tools/lf_account.go`).
   added.
 - **The use record.** Every call of either tool writes one INFO record,
   `LF account tool used`: the tool and the outcome, for a search also the
-  number of matches, the limit, `limit_reached` and whether the query was an
-  e-mail address, and the caller, as the middleware binds it to the logger
+  number of matches, the limit and `limit_reached`, and the caller, as the middleware binds it to the logger
   of every tool call (`username`, from the token; in stdio mode there is
   none). The record has no key of its own for the caller.
   `TestLFAccountTools_UseRecordCarriesTheCaller` holds this on the real

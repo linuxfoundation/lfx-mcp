@@ -325,7 +325,7 @@ func TestLFAccountTools_UseRecordCarriesTheCaller(t *testing.T) {
 
 		want := []map[string]any{
 			{"username": username, "tool": "get_lf_account", "outcome": "not_configured"},
-			{"username": username, "tool": "search_lf_accounts", "outcome": "not_configured", "matches": 0.0, "limit": 3.0, "limit_reached": false, "by_email": true},
+			{"username": username, "tool": "search_lf_accounts", "outcome": "not_configured", "matches": 0.0, "limit": 3.0, "limit_reached": false},
 		}
 		if got := useRecords(t, logs); !reflect.DeepEqual(got, want) {
 			t.Errorf("use records:\n got %v\nwant %v", got, want)
@@ -351,7 +351,7 @@ func TestLFAccountTools_UseRecordCarriesTheCaller(t *testing.T) {
 
 		want := []map[string]any{
 			{"tool": "get_lf_account", "outcome": "not_configured"},
-			{"tool": "search_lf_accounts", "outcome": "not_configured", "matches": 0.0, "limit": 3.0, "limit_reached": false, "by_email": true},
+			{"tool": "search_lf_accounts", "outcome": "not_configured", "matches": 0.0, "limit": 3.0, "limit_reached": false},
 		}
 		if got := useRecords(t, logs); !reflect.DeepEqual(got, want) {
 			t.Errorf("use records:\n got %v\nwant %v", got, want)

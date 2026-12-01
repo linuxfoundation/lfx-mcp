@@ -406,7 +406,7 @@ These tools are available only to signed-in Linux Foundation staff and contracto
 
 | Tool                 | Description                                                                                                                  |
 |----------------------|------------------------------------------------------------------------------------------------------------------------------|
-| `search_lf_accounts` | Find step: resolve a name or an exact e-mail address to LF usernames, when the username is not known                         |
+| `search_lf_accounts` | Find step: resolve a name or an e-mail address to LF usernames, when the username is not known                               |
 | `get_lf_account`     | Retrieve step: get one LF account by its exact LF username: display name, e-mails, linked logins and the administrator block |
 
 ### Utility

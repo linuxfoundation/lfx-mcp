@@ -9,9 +9,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"strings"
 	"time"
-	"unicode"
 
 	"github.com/nats-io/nats.go"
 )
@@ -20,11 +18,8 @@ import (
 // starting a request, so a caller's time-out must be longer than that.
 const requestTimeout = 12 * time.Second
 
-// maxUserIDBytes bounds the user id the e-mail lookup replies with.
-const maxUserIDBytes = 255
-
 // ErrNoAccount is the answer "no LF account matches": the auth service
-// replied exactly "user not found" to the first request of a lookup.
+// replied exactly "user not found" to the account read.
 var ErrNoAccount = errors.New("no LF account matches")
 
 // ErrSearchRefused is the auth service's refusal of a search query. It is an
@@ -33,12 +28,11 @@ var ErrSearchRefused = errors.New("the auth service refused the search query")
 
 // Reasons a lookup could not be completed.
 const (
-	ReasonBus          = "bus_error"          // not sent or not answered: not connected, no responder, cancelled
-	ReasonTimeout      = "timeout"            // no reply within the request's time-out or the call's budget
-	ReasonUnavailable  = "unavailable"        // the auth service replied that the lookup is unavailable
-	ReasonService      = "service_error"      // the auth service replied with any other failure
-	ReasonMalformed    = "malformed_reply"    // the reply is not what the subject documents
-	ReasonInconsistent = "inconsistent_reply" // the e-mail resolved to an account the read did not find
+	ReasonBus         = "bus_error"       // not sent or not answered: not connected, no responder, cancelled
+	ReasonTimeout     = "timeout"         // no reply within the request's time-out or the call's budget
+	ReasonUnavailable = "unavailable"     // the auth service replied that the lookup is unavailable
+	ReasonService     = "service_error"   // the auth service replied with any other failure
+	ReasonMalformed   = "malformed_reply" // the reply is not what the subject documents
 )
 
 // LookupError is every outcome of a lookup other than an answer. It says
@@ -112,34 +106,45 @@ func (c *Client) send(ctx context.Context, subject string, payload []byte) ([]by
 	return reply.Data, nil
 }
 
-// AccountByEmail returns the LF account that holds email as a verified
-// primary or linked address. It asks for the account's user id, then reads
-// the account by that id; the user id does not leave this package. It returns
-// ErrNoAccount when no account holds the address, and a *LookupError for
-// every other outcome.
-func (c *Client) AccountByEmail(ctx context.Context, email string) (UserAccount, error) {
-	reply, err := c.send(ctx, subjectEmailToSub, []byte(email))
-	if err != nil {
-		return UserAccount{}, err
-	}
-	userID, err := readUserID(reply)
-	if err != nil {
-		return UserAccount{}, err
-	}
-	// The account was found a moment ago: "user not found" now is not an
-	// answer about the address.
-	return c.readAccount(ctx, accountReadRequest{UserID: userID}, false)
-}
-
 // AccountByUsername returns the LF account with exactly this LF username. It
 // returns ErrNoAccount when there is none, and a *LookupError for every other
 // outcome.
 func (c *Client) AccountByUsername(ctx context.Context, username string) (UserAccount, error) {
-	return c.readAccount(ctx, accountReadRequest{Username: username}, true)
+	const subject = subjectAccountRead
+	payload, err := json.Marshal(accountReadRequest{Username: username})
+	if err != nil {
+		return UserAccount{}, &LookupError{Subject: subject, Reason: ReasonMalformed}
+	}
+	reply, err := c.send(ctx, subjectAccountRead, payload)
+	if err != nil {
+		return UserAccount{}, err
+	}
+	failure, ok, err := readEnvelope(subject, reply)
+	if err != nil {
+		return UserAccount{}, err
+	}
+	if !ok {
+		switch failure {
+		case replyUserNotFound:
+			return UserAccount{}, ErrNoAccount
+		case replyReadUnavailable:
+			return UserAccount{}, &LookupError{Subject: subject, Reason: ReasonUnavailable}
+		}
+		return UserAccount{}, &LookupError{Subject: subject, Reason: ReasonService}
+	}
+	var body accountReadResponse
+	if err := json.Unmarshal(reply, &body); err != nil || body.Data == nil || body.Data.Emails == nil || body.Data.Logins == nil {
+		// A found account always carries both lists, [] when it has none: a
+		// reply without one is not the answer "no e-mails" or "no logins".
+		return UserAccount{}, &LookupError{Subject: subject, Reason: ReasonMalformed}
+	}
+	return *body.Data, nil
 }
 
-// SearchAccounts returns up to limit LF accounts whose name or LF username
-// the auth service matches to query; an empty list when nothing matched. It
+// SearchAccounts returns up to limit LF accounts that the auth service
+// matches to query: by name, by the start of an LF username or by e-mail
+// address, as its search subject documents. The query is passed as given. An
+// empty list means nothing matched. It
 // returns ErrSearchRefused when the auth service refuses the query, and a
 // *LookupError for every other outcome.
 func (c *Client) SearchAccounts(ctx context.Context, query string, limit int) ([]UserAccountMatch, error) {
@@ -172,66 +177,4 @@ func (c *Client) SearchAccounts(ctx context.Context, query string, limit int) ([
 		return nil, &LookupError{Subject: subject, Reason: ReasonMalformed}
 	}
 	return body.Users, nil
-}
-
-// readAccount makes the account read. Only on the first request of a lookup
-// is "user not found" the answer ErrNoAccount.
-func (c *Client) readAccount(ctx context.Context, req accountReadRequest, first bool) (UserAccount, error) {
-	const subject = subjectAccountRead
-	payload, err := json.Marshal(req)
-	if err != nil {
-		return UserAccount{}, &LookupError{Subject: subject, Reason: ReasonMalformed}
-	}
-	reply, err := c.send(ctx, subjectAccountRead, payload)
-	if err != nil {
-		return UserAccount{}, err
-	}
-	failure, ok, err := readEnvelope(subject, reply)
-	if err != nil {
-		return UserAccount{}, err
-	}
-	if !ok {
-		switch {
-		case failure == replyUserNotFound && first:
-			return UserAccount{}, ErrNoAccount
-		case failure == replyUserNotFound:
-			return UserAccount{}, &LookupError{Subject: subject, Reason: ReasonInconsistent}
-		case failure == replyReadUnavailable:
-			return UserAccount{}, &LookupError{Subject: subject, Reason: ReasonUnavailable}
-		}
-		return UserAccount{}, &LookupError{Subject: subject, Reason: ReasonService}
-	}
-	var body accountReadResponse
-	if err := json.Unmarshal(reply, &body); err != nil || body.Data == nil || body.Data.Emails == nil || body.Data.Logins == nil {
-		// A found account always carries both lists, [] when it has none: a
-		// reply without one is not the answer "no e-mails" or "no logins".
-		return UserAccount{}, &LookupError{Subject: subject, Reason: ReasonMalformed}
-	}
-	return *body.Data, nil
-}
-
-// readUserID reads the reply of the e-mail lookup: the user id as plain
-// text, or the error envelope.
-func readUserID(reply []byte) (string, error) {
-	const subject = subjectEmailToSub
-	text := strings.TrimSpace(string(reply))
-	if strings.HasPrefix(text, "{") {
-		failure, ok, err := readEnvelope(subject, []byte(text))
-		switch {
-		case err != nil:
-			return "", err
-		case ok:
-			// A success envelope where a user id belongs.
-			return "", &LookupError{Subject: subject, Reason: ReasonMalformed}
-		case failure == replyUserNotFound:
-			return "", ErrNoAccount
-		}
-		return "", &LookupError{Subject: subject, Reason: ReasonService}
-	}
-	if text == "" || len(text) > maxUserIDBytes || strings.ContainsFunc(text, func(r rune) bool {
-		return unicode.IsSpace(r) || unicode.IsControl(r)
-	}) {
-		return "", &LookupError{Subject: subject, Reason: ReasonMalformed}
-	}
-	return text, nil
 }

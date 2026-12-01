@@ -12,18 +12,16 @@
 // pkg/api and pkg/constants replaces this file.
 package authsvc
 
-// The three request subjects: UserEmailToSubSubject, UserAccountReadSubject
-// and UserAccountSearchSubject in pkg/constants/subjects.go at 2296a8c.
+// The two request subjects: UserAccountReadSubject and
+// UserAccountSearchSubject in pkg/constants/subjects.go at 2296a8c.
 const (
-	subjectEmailToSub    = "lfx.auth-service.email_to_sub"
 	subjectAccountRead   = "lfx.auth-service.user_account.read"
 	subjectAccountSearch = "lfx.auth-service.user_account.search"
 )
 
 // The fixed error strings of the account subjects: ErrInvalidRequest,
 // ErrUserNotFound, ErrUserAccountReadUnavailable and
-// ErrUserAccountSearchUnavailable in pkg/api/user_account.go at 2296a8c. The
-// e-mail lookup replies "user not found" too (docs/subjects/email_lookups.md).
+// ErrUserAccountSearchUnavailable in pkg/api/user_account.go at 2296a8c.
 const (
 	replyInvalidRequest    = "invalid request"
 	replyUserNotFound      = "user not found"
@@ -31,10 +29,10 @@ const (
 	replySearchUnavailable = "user account search is unavailable"
 )
 
-// accountReadRequest is UserAccountReadRequest in pkg/api/user_account.go at
-// 2296a8c. Exactly one field is set.
+// accountReadRequest is the part of UserAccountReadRequest in
+// pkg/api/user_account.go at 2296a8c that this server sends: it reads an
+// account by username only, so the owner's user_id field is not restated.
 type accountReadRequest struct {
-	UserID   string `json:"user_id,omitempty"`
 	Username string `json:"username,omitempty"`
 }
 

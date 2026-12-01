@@ -211,8 +211,8 @@ Unlike LFX Lens, the machine-account marker does not satisfy this gate: machine 
 API-key callers never reach the lookup.
 
 The server asks the LFX auth service over the platform message bus (NATS request/reply), on
-three request subjects: `lfx.auth-service.email_to_sub`, `lfx.auth-service.user_account.read`
-and `lfx.auth-service.user_account.search`. These subjects are for trusted internal services:
+two request subjects: `lfx.auth-service.user_account.read` and
+`lfx.auth-service.user_account.search`. These subjects are for trusted internal services:
 they verify no caller token, and the calling service authorizes the person. No token and no
 caller identity is sent, so the registration gate is the whole authorization. The auth service
 reads the account from the identity provider with its own credentials.
@@ -220,19 +220,18 @@ reads the account from the identity provider with its own credentials.
 The bus serves these staff-claim-only brokered lookups and nothing else. No tool that acts with
 the caller's token and no read of a platform resource goes through it. The server only sends
 requests: it does not subscribe, publish or use a stream or a key-value store, and the client
-(`internal/authsvc`) is the only package that can reach the bus. A fourth subject is a change
+(`internal/authsvc`) is the only package that can reach the bus. A third subject is a change
 to the server's client families and is agreed with the repository's maintainers before it is
 built. When the bus gains per-subject permissions, this client takes a user limited to its
-three request subjects and its own reply inbox.
+two request subjects and its own reply inbox.
 
 The bus is never a start-up dependency: without its address (`LFXMCP_NATS_URL`) the two tools
 answer "not configured", and with the bus or the auth service down every other tool works. The
 auth service handles one request per subject at a time and bounds the rate of the two account
 subjects, per process; no caller is asked to limit volume. The two tools are two steps, and a
-tool call makes one lookup and is never retried: `search_lf_accounts` (find) one account
-search or, for an exact e-mail address, the e-mail lookup (`email_to_sub`, an existing
-subject) and then the account read; `get_lf_account` (retrieve) one account read. See "The
-platform message bus" in `AGENTS.md`.
+tool call makes one request and is never retried: `search_lf_accounts` (find) one account
+search, by a name, the start of a username or an e-mail address; `get_lf_account` (retrieve)
+one account read. See "The platform message bus" in `AGENTS.md`.
 
 ---
 

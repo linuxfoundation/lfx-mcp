@@ -33,19 +33,17 @@ const (
 	wantLFAccountNotConfigured       = "Error: LF account lookup is not configured on this server"
 	wantLFAccountBadUsername         = "Error: username is not an LF username"
 
-	wantSearchLFAccountsDescription      = "Find step: resolve a name or an e-mail address to LF usernames (LFID), live. Use it when you do not know the LF username. A name matches the start of an account's name, given name, family name or LF username: up to 10 matches, each with the LF username and the name on the account's sign-in record. An exact e-mail address returns the LF username of the account that holds it as a verified primary or linked address. Then retrieve the account with get_lf_account."
-	wantSearchLFAccountsDescriptionBytes = 463
-	wantSearchLFAccountsQueryParam       = "The start of a name, given name, family name or LF username (3 to 200 characters), or one exact e-mail address"
-	wantSearchLFAccountsLimitParam       = "Maximum number of matches to return for a name, 1 to 10 (default 10)"
+	wantSearchLFAccountsDescription      = "Find step: resolve a name or an e-mail address to LF usernames (LFID), live. Use it when you do not know the LF username. The query is a name, the start of an LF username, or an e-mail address or its start: up to 10 matches, each with the LF username and the name on the account's sign-in record. A match found by e-mail is a lead, not proof that the address belongs to the account: it can be unverified or come from a sign-in provider's profile. Then retrieve the account with get_lf_account, which shows each e-mail with its verified mark."
+	wantSearchLFAccountsDescriptionBytes = 541
+	wantSearchLFAccountsQueryParam       = "A name, the start of an LF username, or an e-mail address or its start (3 to 200 characters)"
+	wantSearchLFAccountsLimitParam       = "Maximum number of matches to return, 1 to 10 (default 10)"
 	wantLFAccountSearchNextStep          = "Retrieve an account with get_lf_account and its username."
-	wantLFAccountSearchEmpty             = "Nothing matched this search. An exact e-mail address finds the account that holds it, and get_lf_account takes an exact LF username."
-	wantLFAccountSearchNoEmail           = "No LF account was found with this e-mail as a verified primary or linked address. An account that holds it unverified is not matched."
+	wantLFAccountSearchEmpty             = "Nothing matched this search. Try the start of a name or of an LF username, or a full e-mail address; get_lf_account takes an exact LF username."
 	wantLFAccountSearchLimit             = "More accounts may match this search than are listed. Add a word to narrow it, or give the exact LF username to get_lf_account."
 	wantLFAccountSearchFailed            = "Error: LF account search could not be completed. This says nothing about whether any account matches. Try again later."
-	wantLFAccountSearchEmail             = "Error: a query with an @ must be one e-mail address"
 	wantLFAccountSearchLength            = "Error: query must be 3 to 200 characters"
 	wantLFAccountSearchLimitRefusal      = "Error: limit must be between 1 and 10"
-	wantLFAccountSearchRefused           = "Error: this search was not accepted. Search with the start of a name, given name, family name or LF username, in fewer or longer words, or with an exact e-mail address."
+	wantLFAccountSearchRefused           = "Error: this search was not accepted. Search with the start of a name or of an LF username, or with an e-mail address, in fewer or longer words."
 )
 
 // lfAccountCallerFacingTexts is every text a caller of the two tools can
@@ -54,39 +52,27 @@ var lfAccountCallerFacingTexts = []string{
 	wantGetLFAccountDescription, wantGetLFAccountUsernameParam, wantLFAccountNoAccount,
 	wantLFAccountFailed, wantLFAccountNotConfigured, wantLFAccountBadUsername,
 	wantSearchLFAccountsDescription, wantSearchLFAccountsQueryParam, wantSearchLFAccountsLimitParam,
-	wantLFAccountSearchNextStep, wantLFAccountSearchEmpty, wantLFAccountSearchNoEmail, wantLFAccountSearchLimit,
-	wantLFAccountSearchFailed, wantLFAccountSearchEmail, wantLFAccountSearchLength,
+	wantLFAccountSearchNextStep, wantLFAccountSearchEmpty, wantLFAccountSearchLimit,
+	wantLFAccountSearchFailed, wantLFAccountSearchLength,
 	wantLFAccountSearchLimitRefusal, wantLFAccountSearchRefused,
 }
 
 // lfAccountLookupCall is one lookup the fake received.
 type lfAccountLookupCall struct {
-	Kind  string // "email", "username" or "search"
+	Kind  string // "username" or "search"
 	Value string
 	Limit int // search only
 }
 
 // fakeLFAccountLookup stands in for the auth-service client. It knows the
-// accounts in byEmail and byUsername and answers authsvc.ErrNoAccount for
-// any other; fail[kind+" "+value] replaces one answer with an error. It
-// records every lookup.
+// accounts in byUsername and answers authsvc.ErrNoAccount for any other;
+// fail[kind+" "+value] replaces one answer with an error. It records every
+// lookup.
 type fakeLFAccountLookup struct {
-	byEmail    map[string]authsvc.UserAccount // lower-cased e-mail
 	byUsername map[string]authsvc.UserAccount
 	matches    []authsvc.UserAccountMatch
 	fail       map[string]error
 	calls      []lfAccountLookupCall
-}
-
-func (f *fakeLFAccountLookup) AccountByEmail(_ context.Context, email string) (authsvc.UserAccount, error) {
-	f.calls = append(f.calls, lfAccountLookupCall{Kind: "email", Value: email})
-	if err, ok := f.fail["email "+email]; ok {
-		return authsvc.UserAccount{}, err
-	}
-	if account, ok := f.byEmail[strings.ToLower(email)]; ok {
-		return account, nil
-	}
-	return authsvc.UserAccount{}, authsvc.ErrNoAccount
 }
 
 func (f *fakeLFAccountLookup) AccountByUsername(_ context.Context, username string) (authsvc.UserAccount, error) {
@@ -118,8 +104,7 @@ func intValue(n int) *int { return &n }
 
 // fixtureOne has two e-mail addresses, a GitHub login with a handle, a
 // Google login without one and an administrator block; fixtureTwo has no
-// name, no block mark, no linked e-mail and no linked login; fixtureNoName
-// is an account with no LF username.
+// name, no block mark, no linked e-mail and no linked login.
 var (
 	fixtureOne = authsvc.UserAccount{
 		Username: "fixture-one",
@@ -134,16 +119,11 @@ var (
 			{Provider: "google-oauth2"},
 		},
 	}
-	fixtureTwo    = authsvc.UserAccount{Username: "fixture-two"}
-	fixtureNoName = authsvc.UserAccount{Name: "No Username"}
+	fixtureTwo = authsvc.UserAccount{Username: "fixture-two"}
 )
 
 func newFakeLFAccountLookup() *fakeLFAccountLookup {
 	return &fakeLFAccountLookup{
-		byEmail: map[string]authsvc.UserAccount{
-			"fixture.one@example.org": fixtureOne,
-			"no.username@example.org": fixtureNoName,
-		},
 		byUsername: map[string]authsvc.UserAccount{
 			"fixture-one": fixtureOne,
 			"fixture-two": fixtureTwo,
@@ -216,7 +196,6 @@ var lfAccountFailures = []struct {
 	{"unavailable", &authsvc.LookupError{Subject: "test.subject", Reason: authsvc.ReasonUnavailable}},
 	{"invalid request or another service error", &authsvc.LookupError{Subject: "test.subject", Reason: authsvc.ReasonService}},
 	{"a reply that is not JSON, has no success key, or is a success with no data", &authsvc.LookupError{Subject: "test.subject", Reason: authsvc.ReasonMalformed}},
-	{"user not found on the read after a found e-mail", &authsvc.LookupError{Subject: "test.subject", Reason: authsvc.ReasonInconsistent}},
 	{"an error of an unknown kind", errors.New("unexpected")},
 }
 
@@ -282,27 +261,21 @@ func TestGetLFAccount(t *testing.T) {
 	}
 }
 
-// TestSearchLFAccounts pins the tool's outcomes. A query with an @ is one
-// e-mail lookup (S-5 to S-10): the LF username of the account that holds the
-// address and nothing else of it, an empty list with what an e-mail matches
-// when no account holds it, a tool error when the lookup could not be
-// completed or the account has no username, and a refusal before any lookup
-// when the query is not one address. Any other query is the search by name
-// (B-12 to B-14, B-17 to B-19): matches with the sign-in record's name, an
-// empty list with its text, limit_reached with its text, the service's
-// refusal of a query kept apart from a failure, and a failure as a tool
-// error, never an empty list. Nothing is asked twice.
+// TestSearchLFAccounts pins the tool's outcomes (B-12 to B-14, B-17 to B-19,
+// F-1 to F-3). Every query is ONE search of the auth service with the query
+// as given, an e-mail address or part of one included: the server routes
+// nothing. Matches carry the sign-in record's name; an empty list and
+// limit_reached each carry their text; the service's refusal of a query is
+// kept apart from a failure; and a failure is a tool error, never an empty
+// list. Nothing is asked twice.
 func TestSearchLFAccounts(t *testing.T) {
 	three := []authsvc.UserAccountMatch{
 		{Username: "fixture-one", Name: "Fixture One"},
 		{Username: "fixture-two"},
 		{Username: "fixture-three", Name: "Fix Ture"},
 	}
-	byEmail := func(email string) []lfAccountLookupCall {
-		return []lfAccountLookupCall{{Kind: "email", Value: email}}
-	}
-	byName := func(name string, limit int) []lfAccountLookupCall {
-		return []lfAccountLookupCall{{Kind: "search", Value: name, Limit: limit}}
+	search := func(query string, limit int) []lfAccountLookupCall {
+		return []lfAccountLookupCall{{Kind: "search", Value: query, Limit: limit}}
 	}
 	const nextStep = `,"next_step":"` + wantLFAccountSearchNextStep + `"`
 	type testCase struct {
@@ -314,44 +287,46 @@ func TestSearchLFAccounts(t *testing.T) {
 		wantCalls []lfAccountLookupCall
 	}
 	cases := []testCase{
-		{name: "an e-mail an account holds", args: SearchLFAccountsArgs{Query: " fixture.one@example.org ", Limit: intValue(1)}, matches: three,
-			want:      lfAccountCall{json: `{"matches":[{"username":"fixture-one"}],"limit_reached":false` + nextStep + `}`},
-			wantCalls: byEmail("fixture.one@example.org")},
-		{name: "an e-mail no account holds", args: SearchLFAccountsArgs{Query: "nobody@example.org"},
-			want:      lfAccountCall{json: `{"matches":[],"limit_reached":false,"warnings":["` + wantLFAccountSearchNoEmail + `"]}`},
-			wantCalls: byEmail("nobody@example.org")},
-		{name: "an e-mail whose account has no username", args: SearchLFAccountsArgs{Query: "no.username@example.org"},
-			want: lfAccountCall{err: wantLFAccountSearchFailed}, wantCalls: byEmail("no.username@example.org")},
-
 		{name: "a name with two matches", args: SearchLFAccountsArgs{Query: "  fixture  "}, matches: three[:2],
 			want:      lfAccountCall{json: `{"matches":[{"username":"fixture-one","record_name":"Fixture One"},{"username":"fixture-two"}],"limit_reached":false` + nextStep + `}`},
-			wantCalls: byName("fixture", 10)},
+			wantCalls: search("fixture", 10)},
 		{name: "a name with no match", args: SearchLFAccountsArgs{Query: "nobody"},
 			want:      lfAccountCall{json: `{"matches":[],"limit_reached":false,"warnings":["` + wantLFAccountSearchEmpty + `"]}`},
-			wantCalls: byName("nobody", 10)},
+			wantCalls: search("nobody", 10)},
 		{name: "limit 3 with three matches", args: SearchLFAccountsArgs{Query: "fix", Limit: intValue(3)}, matches: three,
 			want: lfAccountCall{json: `{"matches":[{"username":"fixture-one","record_name":"Fixture One"},{"username":"fixture-two"},{"username":"fixture-three","record_name":"Fix Ture"}],` +
 				`"limit_reached":true` + nextStep + `,"warnings":["` + wantLFAccountSearchLimit + `"]}`},
-			wantCalls: byName("fix", 3)},
+			wantCalls: search("fix", 3)},
 		{name: "a name of three characters with no match", args: SearchLFAccountsArgs{Query: "ünï", Limit: intValue(1)}, matches: nil,
 			want:      lfAccountCall{json: `{"matches":[],"limit_reached":false,"warnings":["` + wantLFAccountSearchEmpty + `"]}`},
-			wantCalls: byName("ünï", 1)},
+			wantCalls: search("ünï", 1)},
 		{name: "a name of 200 characters", args: SearchLFAccountsArgs{Query: strings.Repeat("ü", 200), Limit: intValue(10)}, matches: three[:1],
 			want:      lfAccountCall{json: `{"matches":[{"username":"fixture-one","record_name":"Fixture One"}],"limit_reached":false` + nextStep + `}`},
-			wantCalls: byName(strings.Repeat("ü", 200), 10)},
+			wantCalls: search(strings.Repeat("ü", 200), 10)},
 		{name: "a query the service refuses", args: SearchLFAccountsArgs{Query: "li na"}, fail: authsvc.ErrSearchRefused,
-			want: lfAccountCall{err: wantLFAccountSearchRefused}, wantCalls: byName("li na", 10)},
+			want: lfAccountCall{err: wantLFAccountSearchRefused}, wantCalls: search("li na", 10)},
+
+		// An e-mail address, or part of one, is sent like any other query.
+		{name: "an e-mail address", args: SearchLFAccountsArgs{Query: " fixture.one@example.org "}, matches: three[:1],
+			want:      lfAccountCall{json: `{"matches":[{"username":"fixture-one","record_name":"Fixture One"}],"limit_reached":false` + nextStep + `}`},
+			wantCalls: search("fixture.one@example.org", 10)},
+		{name: "the start of an e-mail address", args: SearchLFAccountsArgs{Query: "fixture.one@", Limit: intValue(2)}, matches: three,
+			want: lfAccountCall{json: `{"matches":[{"username":"fixture-one","record_name":"Fixture One"},{"username":"fixture-two"}],` +
+				`"limit_reached":true` + nextStep + `,"warnings":["` + wantLFAccountSearchLimit + `"]}`},
+			wantCalls: search("fixture.one@", 2)},
+		{name: "an e-mail address no account holds", args: SearchLFAccountsArgs{Query: "nobody@example.org"},
+			want:      lfAccountCall{json: `{"matches":[],"limit_reached":false,"warnings":["` + wantLFAccountSearchEmpty + `"]}`},
+			wantCalls: search("nobody@example.org", 10)},
+		{name: "a name and an e-mail address together", args: SearchLFAccountsArgs{Query: "jo doe <jo@example.org>"}, matches: three[:1],
+			want:      lfAccountCall{json: `{"matches":[{"username":"fixture-one","record_name":"Fixture One"}],"limit_reached":false` + nextStep + `}`},
+			wantCalls: search("jo doe <jo@example.org>", 10)},
 	}
 	for _, mode := range lfAccountFailures {
 		cases = append(cases,
-			testCase{name: "an e-mail, failed: " + mode.name, args: SearchLFAccountsArgs{Query: "fixture.one@example.org"}, fail: mode.err,
-				want: lfAccountCall{err: wantLFAccountSearchFailed}, wantCalls: byEmail("fixture.one@example.org")},
 			testCase{name: "a name, failed: " + mode.name, args: SearchLFAccountsArgs{Query: "fixture"}, matches: three, fail: mode.err,
-				want: lfAccountCall{err: wantLFAccountSearchFailed}, wantCalls: byName("fixture", 10)})
-	}
-	for _, query := range []string{"a@b c", "a@@b", "@b", "a@", "@", "auth0|a@example.org", "jo doe <jo@example.org>", strings.Repeat("a", 243) + "@example.org"} {
-		cases = append(cases, testCase{name: "refused, not one e-mail address: " + query, args: SearchLFAccountsArgs{Query: query},
-			want: lfAccountCall{err: wantLFAccountSearchEmail}})
+				want: lfAccountCall{err: wantLFAccountSearchFailed}, wantCalls: search("fixture", 10)},
+			testCase{name: "an e-mail address, failed: " + mode.name, args: SearchLFAccountsArgs{Query: "fixture.one@example.org"}, matches: three, fail: mode.err,
+				want: lfAccountCall{err: wantLFAccountSearchFailed}, wantCalls: search("fixture.one@example.org", 10)})
 	}
 	for _, query := range []string{"", "fi", "  fi   ", strings.Repeat("a", 201)} {
 		cases = append(cases, testCase{name: "refused, length: " + query, args: SearchLFAccountsArgs{Query: query},
@@ -523,7 +498,7 @@ const lfAccountUseMessage = "LF account tool used"
 
 // TestLFAccountTools_UseRecord pins B-15: every call of either tool writes
 // exactly one INFO use record with the tool and how it ended, and for a
-// search its numbers and whether the query was an e-mail address. No log
+// search its numbers. No log
 // line at debug level, the failures included, holds a username, an e-mail, a
 // query, a result or text of the auth service. The record has no key of its
 // own for the caller: it carries the caller as the middleware binds it to
@@ -533,13 +508,13 @@ func TestLFAccountTools_UseRecord(t *testing.T) {
 		lookup := newFakeLFAccountLookup()
 		lookup.matches = []authsvc.UserAccountMatch{{Username: "fixture-one", Name: "Fixture One"}, {Username: "fixture-two"}}
 		lookup.fail["username failing-user"] = &authsvc.LookupError{Subject: "test.user_account.read", Reason: authsvc.ReasonMalformed}
-		lookup.fail["email down@example.org"] = &authsvc.LookupError{Subject: "test.email_to_sub", Reason: authsvc.ReasonBus, Err: errors.New("nats: no responders available for request")}
+		lookup.fail["search down@example.org"] = &authsvc.LookupError{Subject: "test.user_account.search", Reason: authsvc.ReasonBus, Err: errors.New("nats: no responders available for request")}
 		lookup.fail["search broken query"] = &authsvc.LookupError{Subject: "test.user_account.search", Reason: authsvc.ReasonUnavailable}
 		lookup.fail["search li na"] = authsvc.ErrSearchRefused
 		return lookup
 	}
-	search := func(outcome string, matches, limit float64, limitReached, byEmail bool) map[string]any {
-		return map[string]any{"tool": "search_lf_accounts", "outcome": outcome, "matches": matches, "limit": limit, "limit_reached": limitReached, "by_email": byEmail}
+	search := func(outcome string, matches, limit float64, limitReached bool) map[string]any {
+		return map[string]any{"tool": "search_lf_accounts", "outcome": outcome, "matches": matches, "limit": limit, "limit_reached": limitReached}
 	}
 	get := func(outcome string) map[string]any {
 		return map[string]any{"tool": "get_lf_account", "outcome": outcome}
@@ -558,15 +533,13 @@ func TestLFAccountTools_UseRecord(t *testing.T) {
 		{name: "get, failed", get: "failing-user", wantErrors: 1, want: get("failed")},
 		{name: "get, refused", get: "fixture\none", want: get("refused")},
 		{name: "get, not configured", get: "fixture-one", noBus: true, want: get("not_configured")},
-		{name: "search by name", search: &SearchLFAccountsArgs{Query: "fixture"}, want: search("ok", 2, 10, false, false)},
-		{name: "search by name, limit reached", search: &SearchLFAccountsArgs{Query: "fixture", Limit: intValue(2)}, want: search("ok", 2, 2, true, false)},
-		{name: "search by name, failed", search: &SearchLFAccountsArgs{Query: "broken query"}, wantErrors: 1, want: search("failed", 0, 10, false, false)},
-		{name: "search by name, refused by the service", search: &SearchLFAccountsArgs{Query: "li na", Limit: intValue(5)}, want: search("refused", 0, 5, false, false)},
-		{name: "search by e-mail", search: &SearchLFAccountsArgs{Query: "fixture.one@example.org"}, want: search("ok", 1, 10, false, true)},
-		{name: "search by e-mail, none", search: &SearchLFAccountsArgs{Query: "nobody@example.org"}, want: search("ok", 0, 10, false, true)},
-		{name: "search by e-mail, failed", search: &SearchLFAccountsArgs{Query: "down@example.org"}, wantErrors: 1, want: search("failed", 0, 10, false, true)},
-		{name: "search by e-mail, an account with no username", search: &SearchLFAccountsArgs{Query: "no.username@example.org"}, wantErrors: 1, want: search("failed", 0, 10, false, true)},
-		{name: "search, not one e-mail address", search: &SearchLFAccountsArgs{Query: "jo doe <fixture.one@example.org>"}, want: search("refused", 0, 10, false, true)},
+		{name: "search by name", search: &SearchLFAccountsArgs{Query: "fixture"}, want: search("ok", 2, 10, false)},
+		{name: "search by name, limit reached", search: &SearchLFAccountsArgs{Query: "fixture", Limit: intValue(2)}, want: search("ok", 2, 2, true)},
+		{name: "search by name, failed", search: &SearchLFAccountsArgs{Query: "broken query"}, wantErrors: 1, want: search("failed", 0, 10, false)},
+		{name: "search by name, refused by the service", search: &SearchLFAccountsArgs{Query: "li na", Limit: intValue(5)}, want: search("refused", 0, 5, false)},
+		{name: "search by e-mail", search: &SearchLFAccountsArgs{Query: "fixture.one@example.org"}, want: search("ok", 2, 10, false)},
+		{name: "search by e-mail, failed", search: &SearchLFAccountsArgs{Query: "down@example.org"}, wantErrors: 1, want: search("failed", 0, 10, false)},
+		{name: "search, too short", search: &SearchLFAccountsArgs{Query: "fi"}, want: search("refused", 0, 10, false)},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			var logs bytes.Buffer
@@ -617,8 +590,8 @@ func TestLFAccountTools_UseRecord(t *testing.T) {
 			}
 			for _, text := range texts {
 				for _, data := range []string{
-					"fixture", "Fixture One", "nobody@", "no-such-user", "failing-user", "down@", "no.username", "No Username",
-					"example.org", "broken query", "li na", "jo doe", "google",
+					"fixture", "Fixture One", "no-such-user", "failing-user", "down@",
+					"example.org", "broken query", "li na", "google",
 				} {
 					if strings.Contains(text, data) {
 						t.Errorf("%q must not appear in a log record or an error:\n%s", data, text)
@@ -713,8 +686,8 @@ func TestLFAccountTexts_SayWhatTheToolsDoAndNothingElse(t *testing.T) {
 	got := []string{
 		getLFAccountDescription, lfAccountNoAccountMessage, lfAccountNotConfiguredError,
 		lfAccountFailedError, lfAccountBadUsernameError,
-		searchLFAccountsDescription, lfAccountSearchNextStep, lfAccountSearchEmptyWarning, lfAccountSearchNoEmailWarning,
-		lfAccountSearchLimitWarning, lfAccountSearchFailedError, lfAccountSearchEmailError,
+		searchLFAccountsDescription, lfAccountSearchNextStep, lfAccountSearchEmptyWarning,
+		lfAccountSearchLimitWarning, lfAccountSearchFailedError,
 		lfAccountSearchLengthError, lfAccountSearchLimitError, lfAccountSearchRefusedError,
 	}
 	pinned := map[string]bool{}
@@ -740,5 +713,12 @@ func TestLFAccountTexts_SayWhatTheToolsDoAndNothingElse(t *testing.T) {
 	}
 	if !strings.Contains(wantLFAccountNoAccount, "search_lf_accounts") || !strings.Contains(wantLFAccountSearchNextStep, "get_lf_account") {
 		t.Error("no account on a get must point to search_lf_accounts, and a match to get_lf_account")
+	}
+	// The search is broad on purpose: its description must not let a match by
+	// e-mail read as proof that the address belongs to the account.
+	for _, phrase := range []string{"not proof", "unverified", "verified mark"} {
+		if !strings.Contains(wantSearchLFAccountsDescription, phrase) {
+			t.Errorf("the search description must say a match by e-mail is a lead, not proof (%q)", phrase)
+		}
 	}
 }

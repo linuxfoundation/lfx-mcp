@@ -202,7 +202,9 @@ func (c *Client) readAccount(ctx context.Context, req accountReadRequest, first 
 		return UserAccount{}, &LookupError{Subject: subject, Reason: ReasonService}
 	}
 	var body accountReadResponse
-	if err := json.Unmarshal(reply, &body); err != nil || body.Data == nil {
+	if err := json.Unmarshal(reply, &body); err != nil || body.Data == nil || body.Data.Emails == nil || body.Data.Logins == nil {
+		// A found account always carries both lists, [] when it has none: a
+		// reply without one is not the answer "no e-mails" or "no logins".
 		return UserAccount{}, &LookupError{Subject: subject, Reason: ReasonMalformed}
 	}
 	return *body.Data, nil

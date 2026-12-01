@@ -220,6 +220,22 @@ func TestAccountLookups(t *testing.T) {
 			override:    map[string]func() ([]byte, error){subjectAccountRead: reply(`{"success":false,"error":"user account read is unavailable","data":{"username":"jdoe"}}`)},
 			wantSubject: subjectAccountRead, wantReason: ReasonUnavailable, wantRequests: 1},
 	}
+	// A found account always carries its two lists: one that is missing or
+	// null is not an account with no e-mails or no logins.
+	for _, account := range []struct{ name, data string }{
+		{"no emails", `{"username":"jdoe","logins":[]}`},
+		{"null emails", `{"username":"jdoe","emails":null,"logins":[]}`},
+		{"no logins", `{"username":"jdoe","emails":[]}`},
+		{"null logins", `{"username":"jdoe","emails":[],"logins":null}`},
+	} {
+		malformed := map[string]func() ([]byte, error){subjectAccountRead: reply(`{"success":true,"data":` + account.data + `}`)}
+		cases = append(cases,
+			testCase{name: "by username: an account with " + account.name, lookup: byUsername, override: malformed,
+				wantSubject: subjectAccountRead, wantReason: ReasonMalformed, wantRequests: 1},
+			testCase{name: "by e-mail, the read: an account with " + account.name, lookup: byEmail, override: malformed,
+				wantSubject: subjectAccountRead, wantReason: ReasonMalformed, wantRequests: 2},
+		)
+	}
 	for _, mode := range lookupFailures {
 		cases = append(cases,
 			testCase{name: "by username: " + mode.name, lookup: byUsername,
@@ -283,6 +299,21 @@ func TestAccountRead_DropsWhatTheWireTypeDoesNotHave(t *testing.T) {
 	const want = `{"username":"jdoe","emails":[{"email":"jdoe@example.test","primary":true,"verified":true}],"logins":[{"provider":"github","handle":"jdoe-gh"}]}`
 	if string(raw) != want {
 		t.Errorf("account:\n got %s\nwant %s", raw, want)
+	}
+}
+
+// TestAccountRead_TakesEmptyLists pins that an account with no e-mails and no
+// logins, which the service sends as two empty lists, is a found account.
+func TestAccountRead_TakesEmptyLists(t *testing.T) {
+	bus := knownAccountBus(map[string]func() ([]byte, error){
+		subjectAccountRead: reply(`{"success":true,"data":{"username":"jdoe","emails":[],"logins":[]}}`),
+	})
+	got, err := (&Client{bus: bus}).AccountByUsername(context.Background(), "jdoe")
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if got.Username != "jdoe" || got.Emails == nil || len(got.Emails) != 0 || got.Logins == nil || len(got.Logins) != 0 {
+		t.Errorf("account = %+v, want jdoe with two empty lists", got)
 	}
 }
 

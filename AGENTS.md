@@ -827,17 +827,27 @@ tools (`internal/tools/lf_account.go`).
   is not traced (`otel.Traceparent`); it is the only header, so baggage and
   every other part of the caller's request stay behind. A whole tool call
   has a 30 s budget, which covers its one or two requests.
-- **The two tools.** `search_lf_accounts` finds an LF username: from a name
-  or the start of a username (one request, the account search), or from one
-  exact e-mail address (two requests: the e-mail lookup, then the account
-  read by the id it returned; the match carries the username and nothing
-  else). `get_lf_account` shows the account of one username (one request,
-  the account read).
+- **The two tools are two steps: find, then retrieve.** `search_lf_accounts`
+  is the find step: an LF username from a name or the start of a username
+  (one request, the account search), or from one exact e-mail address (two
+  requests: the e-mail lookup, then the account read by the id it returned;
+  the match carries the username and nothing else). `get_lf_account` is the
+  retrieve step: the account of one username (one request, the account
+  read). The descriptions name the step and the other tool, and the messages
+  follow: a match points to `get_lf_account` (`next_step`), and "no account"
+  on a get points back to `search_lf_accounts`.
+- **The username rule is the auth service's.** `get_lf_account` refuses,
+  before any request, only what the account read refuses: after trimming, an
+  empty username, one over 128 characters, invalid UTF-8 or a control
+  character. Usernames issued long ago hold spaces and other marks, so any
+  other character is sent.
 - **Reading a reply.** The error envelope is read before the body. A lookup
   ends as found, no account or failed. "No account" is only the exact reply
   `user not found` to the first request of a lookup. The same reply to the
   account read that follows a found e-mail, any other failure reply, a reply
-  with no `success` key, a malformed reply, a bus error or a time-out is a
+  with no `success` key, a malformed reply (a found account without its
+  `emails` or `logins` list, or a search success without `users`, is one:
+  the service always sends the lists), a bus error or a time-out is a
   failure (`*authsvc.LookupError`): the tool answers with a tool error, never
   with "no account" or an empty list. The user id the e-mail lookup returns
   stays inside `internal/authsvc`.

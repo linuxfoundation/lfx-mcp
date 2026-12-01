@@ -228,10 +228,11 @@ three request subjects and its own reply inbox.
 The bus is never a start-up dependency: without its address (`LFXMCP_NATS_URL`) the two tools
 answer "not configured", and with the bus or the auth service down every other tool works. The
 auth service handles one request per subject at a time and bounds the rate of the two account
-subjects, per process; no caller is asked to limit volume. A tool call makes one lookup and is
-never retried: `get_lf_account` one account read, `search_lf_accounts` one account search or,
-for an exact e-mail address, the e-mail lookup (`email_to_sub`, an existing subject) and then
-the account read. See "The platform message bus" in `AGENTS.md`.
+subjects, per process; no caller is asked to limit volume. The two tools are two steps, and a
+tool call makes one lookup and is never retried: `search_lf_accounts` (find) one account
+search or, for an exact e-mail address, the e-mail lookup (`email_to_sub`, an existing
+subject) and then the account read; `get_lf_account` (retrieve) one account read. See "The
+platform message bus" in `AGENTS.md`.
 
 ---
 

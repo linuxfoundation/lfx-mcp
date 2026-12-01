@@ -3,14 +3,14 @@
 
 // Package tools provides MCP tool implementations for the LFX MCP server.
 //
-// This file holds the two LF account tools: search_lf_accounts finds an LF
-// username from a name or an e-mail address, and get_lf_account shows the
-// account of a username. They are brokered lookups: the auth service's
-// account subjects are for trusted internal services and verify no caller
-// token, so this server authorizes the person, and the registration gate
-// (IsStaffClaimCaller) is that authorization. The tools are registered for a
-// signed-in person with the lf_staff claim, and in stdio mode, and for no
-// other caller.
+// This file holds the two LF account tools, which are two steps: find, then
+// retrieve. search_lf_accounts finds an LF username from a name or an e-mail
+// address, and get_lf_account returns the account of a username. They are
+// brokered lookups: the auth service's account subjects are for trusted
+// internal services and verify no caller token, so this server authorizes
+// the person, and the registration gate (IsStaffClaimCaller) is that
+// authorization. The tools are registered for a signed-in person with the
+// lf_staff claim, and in stdio mode, and for no other caller.
 package tools
 
 import (
@@ -45,9 +45,9 @@ const (
 // Caller-facing texts of get_lf_account. They are pinned by value in
 // lf_account_test.go.
 const (
-	getLFAccountDescription = "Get one LF account (LFID) live by its exact LF username: the display name, every e-mail with its primary and verified marks, the linked logins (with the GitHub username) and whether an administrator blocked the account. To find a username from a name or an e-mail address, use search_lf_accounts."
+	getLFAccountDescription = "Retrieve step: get one LF account (LFID) live by its exact LF username: the display name, every e-mail with its primary and verified marks, the linked logins (with the GitHub username) and whether an administrator blocked the account. If you have a name or an e-mail address and not the username, find it first with search_lf_accounts."
 
-	lfAccountNoAccountMessage = "No LF account was found with this username. Usernames are matched exactly, including case."
+	lfAccountNoAccountMessage = "No LF account was found with this username. Usernames are matched exactly, including case. To find a username from a name or an e-mail address, use search_lf_accounts."
 
 	lfAccountNotConfiguredError = "Error: LF account lookup is not configured on this server"
 	lfAccountFailedError        = "Error: LF account lookup could not be completed. This says nothing about whether the account exists. Try again later."
@@ -58,8 +58,10 @@ const (
 // Caller-facing texts of search_lf_accounts. They are pinned by value in
 // lf_account_test.go.
 const (
-	searchLFAccountsDescription = "Find LF accounts (LFID) live. A name matches the start of an account's name, given name, family name or LF username: up to 10 matches, each with the LF username and the name on the account's sign-in record. An exact e-mail address returns the LF username of the account that holds it as a verified primary or linked address. get_lf_account takes a username and shows the account."
+	searchLFAccountsDescription = "Find step: resolve a name or an e-mail address to LF usernames (LFID), live. Use it when you do not know the LF username. A name matches the start of an account's name, given name, family name or LF username: up to 10 matches, each with the LF username and the name on the account's sign-in record. An exact e-mail address returns the LF username of the account that holds it as a verified primary or linked address. Then retrieve the account with get_lf_account."
 
+	// lfAccountSearchNextStep goes with every match: the next step.
+	lfAccountSearchNextStep = "Retrieve an account with get_lf_account and its username."
 	// lfAccountSearchEmptyWarning goes with an empty list of a search by
 	// name: that search does not find every account, so an empty list is not
 	// "no such account".
@@ -160,6 +162,7 @@ type SearchLFAccountsArgs struct {
 type lfAccountSearchResult struct {
 	Matches      []lfAccountMatch `json:"matches"` // never nil
 	LimitReached bool             `json:"limit_reached"`
+	NextStep     string           `json:"next_step,omitempty"` // with a match: what to do with it
 	Warnings     []string         `json:"warnings,omitempty"`
 }
 
@@ -323,15 +326,14 @@ func isLFAccountEmail(email string) bool {
 }
 
 // isLFAccountUsername reports whether username, already trimmed, can be
-// looked up as an LF username: 1 to 128 characters, each a letter, a digit
-// or one of . _ - + ' @. A user id or a token is neither.
+// looked up as an LF username. It is the auth service's own rule for the
+// account read, and nothing more: 1 to 128 characters of valid UTF-8 with no
+// control character. Usernames issued long ago hold spaces and other marks.
 func isLFAccountUsername(username string) bool {
 	if username == "" || !utf8.ValidString(username) || utf8.RuneCountInString(username) > maxLFAccountUsernameRunes {
 		return false
 	}
-	return !strings.ContainsFunc(username, func(r rune) bool {
-		return !unicode.IsLetter(r) && !unicode.IsDigit(r) && !strings.ContainsRune("._-+'@", r)
-	})
+	return !strings.ContainsFunc(username, unicode.IsControl)
 }
 
 // handleSearchLFAccounts implements search_lf_accounts: one lookup, never
@@ -389,9 +391,12 @@ func handleSearchLFAccounts(ctx context.Context, req *mcp.CallToolRequest, args 
 		out.Warnings = []string{lfAccountSearchNoEmailWarning}
 	case len(out.Matches) == 0:
 		out.Warnings = []string{lfAccountSearchEmptyWarning}
-	case !byEmail && len(out.Matches) >= limit:
-		out.LimitReached = true
-		out.Warnings = []string{lfAccountSearchLimitWarning}
+	default:
+		out.NextStep = lfAccountSearchNextStep
+		if !byEmail && len(out.Matches) >= limit {
+			out.LimitReached = true
+			out.Warnings = []string{lfAccountSearchLimitWarning}
+		}
 	}
 
 	prettyJSON, err := json.MarshalIndent(out, "", "  ")

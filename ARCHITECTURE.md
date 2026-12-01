@@ -223,14 +223,15 @@ requests: it does not subscribe, publish or use a stream or a key-value store, a
 (`internal/authsvc`) is the only package that can reach the bus. A fourth subject is a change
 to the server's client families and is agreed with the repository's maintainers before it is
 built. When the bus gains per-subject permissions, this client takes a user limited to its
-request subjects.
+three request subjects and its own reply inbox.
 
 The bus is never a start-up dependency: without its address (`LFXMCP_NATS_URL`) the two tools
 answer "not configured", and with the bus or the auth service down every other tool works. The
 auth service handles one request per subject at a time and bounds the rate of the two account
 subjects, per process; no caller is asked to limit volume. lfx-mcp caps identifiers per call, runs them one
-at a time, does not retry and stops at the first `unavailable`. See "The platform message bus"
-in `AGENTS.md`.
+at a time, does not retry and stops at the first `unavailable`. On the e-mail lookup
+(`email_to_sub`), an existing subject with no `unavailable` reply, every failure reply but the
+exact `user not found` stops the list too. See "The platform message bus" in `AGENTS.md`.
 
 ---
 

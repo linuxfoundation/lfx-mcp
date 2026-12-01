@@ -787,7 +787,7 @@ tools (`internal/tools/lf_account.go`).
   which authorize the caller. A fourth subject is a change to the server's
   client families and is agreed with the repository's maintainers before it
   is built. When the bus gains per-subject permissions, this client takes a
-  user limited to its request subjects.
+  user limited to its three request subjects and its own reply inbox.
 - **Requests only, three subjects.** The package sends requests on
   `lfx.auth-service.email_to_sub`, `lfx.auth-service.user_account.read` and
   `lfx.auth-service.user_account.search`. It exports only `Connect`, `Close`
@@ -842,8 +842,13 @@ tools (`internal/tools/lf_account.go`).
   caps identifiers per call (10), runs them one at a time, does not retry and
   stops at the first `unavailable`: after a failure whose reason is the bus,
   a time-out or an `unavailable` reply, the rest of the list is marked
-  `lookup_failed` without being asked. A list can therefore end early when
-  the service is at its rate; the caller asks again for those identifiers.
+  `lookup_failed` without being asked. The e-mail lookup (`email_to_sub`) is
+  an existing subject with no `unavailable` reply: when its provider fails or
+  throttles it replies its own error text. So on that subject every failure
+  reply (anything but the exact `user not found`) stops the list too, and
+  lfx-mcp stops at the first failure there. A list can therefore end early
+  when the service is at its rate; the caller asks again for those
+  identifiers.
 - **Copied, not modelled.** A found account is copied field by field from
   the auth service's reply into a fixed result type
   (`TestLFAccountResultTypes_AreFixed`). The server holds no connection or

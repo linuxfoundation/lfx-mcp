@@ -30,9 +30,10 @@ import (
 // Limits of the two account tools.
 const (
 	// maxLFAccountIdentifiers caps one get_lf_accounts call. Identifiers are
-	// looked up one at a time and never retried, and the auth service bounds
-	// its own requests in flight and their rate, so the cap is the server's
-	// whole part in how much one call can ask of it.
+	// looked up one at a time and never retried, and the auth service handles
+	// one request per subject at a time and bounds the rate of the two
+	// account subjects, so the cap is the server's whole part in how much one
+	// call can ask of it.
 	maxLFAccountIdentifiers = 10
 	// lfAccountCallBudget bounds one call of either tool, however many
 	// requests it makes.
@@ -279,8 +280,9 @@ func handleGetLFAccounts(ctx context.Context, req *mcp.CallToolRequest, args Get
 
 	out := lfAccountsResult{Results: make([]lfAccountEntry, 0, len(identifiers)), Warnings: []string{}}
 	var found, noAccount, failed int
-	// stopped: the auth service could not be reached, or said it is
-	// unavailable. The rest of the list is not asked.
+	// stopped: the auth service could not be reached or said it is
+	// unavailable, or the e-mail lookup failed. The rest of the list is not
+	// asked.
 	stopped := false
 	for _, id := range identifiers {
 		entry := lfAccountEntry{Identifier: id.value, Kind: id.kind}

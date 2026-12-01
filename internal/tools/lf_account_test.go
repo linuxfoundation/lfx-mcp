@@ -344,6 +344,9 @@ var lfAccountFailures = []struct {
 	{"a reply that is not JSON, has no success key, or is a success with no data", &authsvc.LookupError{Subject: "test.subject", Reason: authsvc.ReasonMalformed}, false},
 	{"user not found on the read after a found e-mail", &authsvc.LookupError{Subject: "test.subject", Reason: authsvc.ReasonInconsistent}, false},
 	{"an error of an unknown kind", errors.New("unexpected"), true},
+	// The e-mail lookup has no "unavailable" reply: any failure of it ends
+	// the list.
+	{"the provider's own error text on the e-mail lookup", &authsvc.LookupError{Subject: "lfx.auth-service.email_to_sub", Reason: authsvc.ReasonService}, true},
 }
 
 // TestGetLFAccounts_FailureIsNeverNoAccount pins the rule the tool exists

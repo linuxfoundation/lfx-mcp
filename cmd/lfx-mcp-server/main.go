@@ -560,7 +560,7 @@ func main() {
 	if cfg.NATSURL != "" {
 		if !accountLookupWired(cfg) {
 			logger.Warn("nats_url is set but mcp_api.auth_servers is not - the LF account tools need a signed-in caller and will not be available")
-		} else if accountClient, err := authsvc.Connect(cfg.NATSURL, logger); err != nil {
+		} else if accountClient, err := authsvc.Connect(cfg.NATSURL, logger, localOtel.Traceparent); err != nil {
 			logger.Warn("failed to set up the message bus connection - the LF account tools will not be available", errKey, err)
 		} else {
 			defer accountClient.Close()

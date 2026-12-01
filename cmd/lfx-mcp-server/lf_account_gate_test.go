@@ -1,17 +1,27 @@
 // Copyright The Linux Foundation and contributors.
 // SPDX-License-Identifier: MIT
 
+// Package main provides the LFX MCP server binary with support for stdio and HTTP transports.
 package main
 
 import (
+	"bytes"
+	"context"
+	"log/slog"
 	"os"
 	"reflect"
 	"slices"
+	"strings"
 	"testing"
 
 	lfxauth "github.com/linuxfoundation/lfx-mcp/internal/auth"
 	"github.com/linuxfoundation/lfx-mcp/internal/tools"
 	"github.com/modelcontextprotocol/go-sdk/auth"
+	"github.com/modelcontextprotocol/go-sdk/mcp"
+	"go.opentelemetry.io/otel"
+	sdktrace "go.opentelemetry.io/otel/sdk/trace"
+	"go.opentelemetry.io/otel/sdk/trace/tracetest"
+	"go.opentelemetry.io/otel/trace/noop"
 )
 
 // staffClaimOnlyTools are the tools newServer registers only for a caller
@@ -135,6 +145,93 @@ func TestNewServer_StaffOnlyToolsExcludeTheStaffClaimOnlyTools(t *testing.T) {
 	}
 	if !reflect.DeepEqual(staffOnlyTools, wantStaffOnly) {
 		t.Errorf("staffOnlyTools:\n got %v\nwant %v", staffOnlyTools, wantStaffOnly)
+	}
+}
+
+// TestNewServer_LFAccountToolsDecideOnPeopleData pins the registry decision
+// for the two tools in stdio mode, the one caller without a token that gets
+// them: each is declared in nonPeopleTools and is not a people tool.
+func TestNewServer_LFAccountToolsDecideOnPeopleData(t *testing.T) {
+	listed := listedToolsForConfig(t, Config{Mode: "stdio", Tools: defaultTools}, nil)
+	for _, name := range staffClaimOnlyTools {
+		if !listed[name] {
+			t.Errorf("%s is not listed in stdio mode", name)
+		}
+		if !slices.Contains(nonPeopleTools, name) || slices.Contains(tools.PeopleToolNames, name) {
+			t.Errorf("%s must be declared in nonPeopleTools and not in tools.PeopleToolNames", name)
+		}
+	}
+}
+
+// TestLFAccountTools_RequestPathLogsAndTracesNothingLookedUp drives both
+// tools through newServer and its middleware, with the server's logger at
+// debug level and every span recorded, and pins that no identifier and no
+// query of a call reaches a log line or a span: not from the handlers, the
+// middleware or the SDK's own logger.
+func TestLFAccountTools_RequestPathLogsAndTracesNothingLookedUp(t *testing.T) {
+	var logs bytes.Buffer
+	prevLogger := logger
+	logger = slog.New(slog.NewJSONHandler(&logs, &slog.HandlerOptions{Level: slog.LevelDebug}))
+	t.Cleanup(func() { logger = prevLogger })
+
+	recorder := tracetest.NewSpanRecorder()
+	otel.SetTracerProvider(sdktrace.NewTracerProvider(sdktrace.WithSpanProcessor(recorder)))
+	t.Cleanup(func() { otel.SetTracerProvider(noop.NewTracerProvider()) })
+
+	server := newServer(Config{Mode: "stdio", Tools: staffClaimOnlyTools}, "test", nil)
+	ctx := context.Background()
+	clientTransport, serverTransport := mcp.NewInMemoryTransports()
+	serverSession, err := server.Connect(ctx, serverTransport, nil)
+	if err != nil {
+		t.Fatalf("server connect failed: %v", err)
+	}
+	t.Cleanup(func() { _ = serverSession.Close() })
+	client := mcp.NewClient(&mcp.Implementation{Name: "test-client", Version: "0.0.1"}, nil)
+	session, err := client.Connect(ctx, clientTransport, nil)
+	if err != nil {
+		t.Fatalf("client connect failed: %v", err)
+	}
+	t.Cleanup(func() { _ = session.Close() })
+
+	for _, call := range []*mcp.CallToolParams{
+		{Name: "get_lf_accounts", Arguments: map[string]any{"emails": []string{"marker.person@example.test"}, "usernames": []string{"marker-user"}}},
+		{Name: "get_lf_accounts", Arguments: map[string]any{"emails": []string{"marker person@example.test"}}},
+		{Name: "search_lf_accounts", Arguments: map[string]any{"name": "marker query"}},
+		{Name: "search_lf_accounts", Arguments: map[string]any{"name": "marker.person@example.test"}},
+	} {
+		res, err := session.CallTool(ctx, call)
+		if err != nil {
+			t.Fatalf("CallTool %s: %v", call.Name, err)
+		}
+		if !res.IsError {
+			t.Fatalf("%s: want a tool error from a server with no message bus", call.Name)
+		}
+	}
+
+	if got := strings.Count(logs.String(), `"msg":"LF account tool used"`); got != 4 {
+		t.Errorf("want 4 use records, got %d:\n%s", got, logs.String())
+	}
+	if strings.Contains(logs.String(), "marker") {
+		t.Errorf("a looked-up identifier or a query reached the log:\n%s", logs.String())
+	}
+	spans := recorder.Ended()
+	if len(spans) < 4 {
+		t.Fatalf("want a span per call, got %d", len(spans))
+	}
+	for _, span := range spans {
+		text := span.Name()
+		for _, attr := range span.Attributes() {
+			text += " " + string(attr.Key) + "=" + attr.Value.String()
+		}
+		for _, event := range span.Events() {
+			text += " " + event.Name
+			for _, attr := range event.Attributes {
+				text += " " + string(attr.Key) + "=" + attr.Value.String()
+			}
+		}
+		if strings.Contains(text, "marker") {
+			t.Errorf("a looked-up identifier or a query reached a span: %s", text)
+		}
 	}
 }
 

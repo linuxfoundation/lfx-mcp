@@ -1,6 +1,8 @@
 // Copyright The Linux Foundation and contributors.
 // SPDX-License-Identifier: MIT
 
+// Package authsvc is the LFX MCP server's client of the LFX auth service on
+// the platform message bus (NATS request/reply). See conn.go.
 package authsvc
 
 import (
@@ -11,13 +13,11 @@ import (
 	"log/slog"
 	"reflect"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
 	"github.com/nats-io/nats.go"
-	"go.opentelemetry.io/otel"
-	"go.opentelemetry.io/otel/propagation"
-	"go.opentelemetry.io/otel/trace"
 )
 
 // The owner's replies, byte for byte: the account read's reply and the
@@ -337,49 +337,127 @@ func TestSearchAccounts(t *testing.T) {
 	}
 }
 
-// TestRequests_CarryTheTraceContextAndATimeout pins what every request on
-// the bus carries: the caller's trace context as a traceparent header, and a
-// time-out of 12 s, or the caller's own when that is shorter.
-func TestRequests_CarryTheTraceContextAndATimeout(t *testing.T) {
-	prev := otel.GetTextMapPropagator()
-	otel.SetTextMapPropagator(propagation.TraceContext{})
-	t.Cleanup(func() { otel.SetTextMapPropagator(prev) })
-
-	traceID, _ := trace.TraceIDFromHex("4bf92f3577b34da6a3ce929d0e0e4736")
-	spanID, _ := trace.SpanIDFromHex("00f067aa0ba902b7")
-	traced := trace.ContextWithSpanContext(context.Background(), trace.NewSpanContext(trace.SpanContextConfig{
-		TraceID: traceID, SpanID: spanID, TraceFlags: trace.FlagsSampled,
-	}))
-	const wantTraceparent = "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01"
+// TestRequests_CarryATraceparentAndATimeout pins what every request on the
+// bus carries: the traceparent header and no other, and a time-out of 12 s,
+// or the caller's own when that is shorter.
+func TestRequests_CarryATraceparentAndATimeout(t *testing.T) {
+	const traceparent = "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01"
+	type callKey struct{}
+	ctx := context.WithValue(context.Background(), callKey{}, traceparent)
 
 	bus := knownAccountBus(nil)
-	client := &Client{bus: bus}
-	if _, err := client.AccountByEmail(traced, "jdoe@example.test"); err != nil {
+	client := &Client{bus: bus, traceparent: func(ctx context.Context) string {
+		value, _ := ctx.Value(callKey{}).(string)
+		return value
+	}}
+	if _, err := client.AccountByEmail(ctx, "jdoe@example.test"); err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
-	if _, err := client.SearchAccounts(traced, "jo doe", 10); err != nil {
+	if _, err := client.SearchAccounts(ctx, "jo doe", 10); err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
 	if len(bus.requests) != 3 {
 		t.Fatalf("want 3 requests, got %v", bus.requests)
 	}
 	for i, req := range bus.requests {
-		if got := bus.headers[i].Get("traceparent"); got != wantTraceparent {
-			t.Errorf("%s: traceparent = %q, want %q", req.Subject, got, wantTraceparent)
+		if want := (nats.Header{"traceparent": {traceparent}}); !reflect.DeepEqual(bus.headers[i], want) {
+			t.Errorf("%s: headers = %v, want %v", req.Subject, bus.headers[i], want)
 		}
 		if left := bus.timeouts[i]; left <= 11*time.Second || left > requestTimeout {
 			t.Errorf("%s: %v left on its context, want just under %v", req.Subject, left, requestTimeout)
 		}
 	}
 
-	short, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	short, cancel := context.WithTimeout(ctx, 2*time.Second)
 	defer cancel()
-	bus = knownAccountBus(nil)
-	if _, err := (&Client{bus: bus}).AccountByUsername(short, "jdoe"); err != nil {
+	if _, err := client.AccountByUsername(short, "jdoe"); err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
-	if left := bus.timeouts[0]; left <= 0 || left > 2*time.Second {
+	if left := bus.timeouts[3]; left <= 0 || left > 2*time.Second {
 		t.Errorf("a caller's shorter time-out must hold: %v left", left)
+	}
+}
+
+// lockedBuffer is a log sink a background goroutine can write to while the
+// test reads it.
+type lockedBuffer struct {
+	mu  sync.Mutex
+	buf bytes.Buffer
+}
+
+func (b *lockedBuffer) Write(p []byte) (int, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buf.Write(p)
+}
+
+func (b *lockedBuffer) String() string {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buf.String()
+}
+
+// TestConnect_NeverWaitsForTheBus pins that the bus is not a start-up
+// dependency: Connect returns while the first connection attempt is still
+// stalled, a lookup made then, or while the connection is down, fails at
+// once as a bus error, Close does not wait either, and neither an error nor
+// a log line holds the address.
+func TestConnect_NeverWaitsForTheBus(t *testing.T) {
+	var logs lockedBuffer
+	logger := slog.New(slog.NewJSONHandler(&logs, &slog.HandlerOptions{Level: slog.LevelDebug}))
+	const address = "nats://user:marker-word@bus.marker-host.test:4222"
+
+	release, returned := make(chan struct{}), make(chan struct{})
+	prev := dial
+	dial = func(string, ...nats.Option) (*nats.Conn, error) {
+		<-release
+		defer close(returned)
+		return nil, errors.New("dial " + address + ": stalled")
+	}
+	t.Cleanup(func() { dial = prev })
+
+	start := time.Now()
+	client, err := Connect(address, logger, nil)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	_, lookupErr := client.AccountByUsername(context.Background(), "jdoe")
+	var failure *LookupError
+	if !errors.As(lookupErr, &failure) || failure.Reason != ReasonBus || !failure.Unreachable() {
+		t.Errorf("a lookup before the connection is up: error = %v, want a bus error", lookupErr)
+	}
+	client.Close()
+	if elapsed := time.Since(start); elapsed > time.Second {
+		t.Errorf("Connect, a lookup and Close took %v with the connection attempt stalled", elapsed)
+	}
+	close(release)
+	<-returned
+	// The background attempt reports its failure once, without the address.
+	for deadline := time.Now().Add(2 * time.Second); !strings.Contains(logs.String(), "could not be set up"); {
+		if time.Now().After(deadline) {
+			t.Fatal("the failed connection attempt was not logged")
+		}
+		time.Sleep(time.Millisecond)
+	}
+
+	// A connection that exists and is not up (it never connected, or it is
+	// reconnecting) is not asked either.
+	down := &Client{bus: &natsBus{nc: &nats.Conn{}}}
+	start = time.Now()
+	_, downErr := down.AccountByUsername(context.Background(), "jdoe")
+	if !errors.As(downErr, &failure) || failure.Reason != ReasonBus || time.Since(start) > time.Second {
+		t.Errorf("a lookup while the connection is down: error = %v after %v, want a bus error at once", downErr, time.Since(start))
+	}
+
+	for _, bad := range []string{"", "nats://", "nats://bus.marker-host.test:4222,", "://marker-host"} {
+		if client, err := Connect(bad, logger, nil); err == nil || client != nil {
+			t.Errorf("Connect(%q) = %v, %v; want an error", bad, client, err)
+		} else if bad != "" && strings.Contains(err.Error(), "marker") {
+			t.Errorf("the error must not hold the address: %v", err)
+		}
+	}
+	if text := logs.String() + lookupErr.Error(); strings.Contains(text, "marker") {
+		t.Errorf("no log line or error may hold the address:\n%s", text)
 	}
 }
 

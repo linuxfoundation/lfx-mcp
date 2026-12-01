@@ -1,6 +1,8 @@
 // Copyright The Linux Foundation and contributors.
 // SPDX-License-Identifier: MIT
 
+// Package authsvc is the LFX MCP server's client of the LFX auth service on
+// the platform message bus (NATS request/reply). See conn.go.
 package authsvc
 
 import (
@@ -9,6 +11,7 @@ import (
 	"go/token"
 	"io/fs"
 	"path/filepath"
+	"reflect"
 	"strconv"
 	"strings"
 	"testing"
@@ -114,6 +117,67 @@ func TestThisPackageOnlySendsRequests(t *testing.T) {
 	}
 	if requests != 1 {
 		t.Errorf("RequestMsgWithContext is used in %d places, want exactly one (the bus method)", requests)
+	}
+}
+
+// TestRequestSubjectsAreExactlyTheThree pins the package's whole surface on
+// the bus. Its source names three subjects and no other, every request is
+// built in one place, and each caller of that place passes one of the three
+// subject constants by name: a fourth subject fails here before it is sent.
+func TestRequestSubjectsAreExactlyTheThree(t *testing.T) {
+	want := map[string]string{
+		"subjectEmailToSub":    `"lfx.auth-service.email_to_sub"`,
+		"subjectAccountRead":   `"lfx.auth-service.user_account.read"`,
+		"subjectAccountSearch": `"lfx.auth-service.user_account.search"`,
+	}
+	fset, files := packageSource(t)
+	subjects := map[string]string{}
+	sends, messages := 0, 0
+	for _, file := range files {
+		ast.Inspect(file, func(node ast.Node) bool {
+			switch n := node.(type) {
+			case *ast.ValueSpec:
+				for i, name := range n.Names {
+					if i >= len(n.Values) || !strings.HasPrefix(name.Name, "subject") {
+						continue
+					}
+					if lit, ok := n.Values[i].(*ast.BasicLit); ok {
+						subjects[name.Name] = lit.Value
+					}
+				}
+			case *ast.BasicLit:
+				if n.Kind == token.STRING && strings.Contains(n.Value, "lfx.") {
+					found := false
+					for _, value := range want {
+						found = found || n.Value == value
+					}
+					if !found {
+						t.Errorf("%s names a subject that is not one of the three: %s", fset.Position(n.Pos()), n.Value)
+					}
+				}
+			case *ast.CallExpr:
+				sel, ok := n.Fun.(*ast.SelectorExpr)
+				if !ok {
+					return true
+				}
+				switch sel.Sel.Name {
+				case "NewMsg":
+					messages++
+				case "send":
+					sends++
+					if arg, ok := n.Args[1].(*ast.Ident); !ok || want[arg.Name] == "" {
+						t.Errorf("%s sends on something other than one of the three subject constants", fset.Position(n.Pos()))
+					}
+				}
+			}
+			return true
+		})
+	}
+	if !reflect.DeepEqual(subjects, want) {
+		t.Errorf("subject constants:\n got %v\nwant %v", subjects, want)
+	}
+	if sends != 3 || messages != 1 {
+		t.Errorf("found %d calls of send and %d of NewMsg; want 3 lookups sending through the one place a request is built", sends, messages)
 	}
 }
 

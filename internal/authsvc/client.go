@@ -14,7 +14,6 @@ import (
 	"unicode"
 
 	"github.com/nats-io/nats.go"
-	"go.opentelemetry.io/otel"
 )
 
 // requestTimeout bounds one request. The auth service replies within 10 s of
@@ -73,8 +72,9 @@ func (e *LookupError) Unreachable() bool {
 // Client is the client of the auth service on the platform message bus.
 // Connect makes it. It logs nothing.
 type Client struct {
-	bus      bus
-	closeBus func()
+	bus         bus
+	closeBus    func()
+	traceparent func(context.Context) string
 }
 
 // envelope is the part of every JSON reply that says whether it is an error.
@@ -94,30 +94,20 @@ func readEnvelope(subject string, reply []byte) (failure string, ok bool, err er
 	return env.Error, *env.Success, nil
 }
 
-// headerCarrier adapts a request's headers to the trace propagator.
-type headerCarrier nats.Header
-
-func (c headerCarrier) Get(key string) string { return nats.Header(c).Get(key) }
-
-func (c headerCarrier) Set(key, value string) { nats.Header(c).Set(key, value) }
-
-func (c headerCarrier) Keys() []string {
-	keys := make([]string, 0, len(c))
-	for key := range c {
-		keys = append(keys, key)
-	}
-	return keys
-}
-
-// send makes one request and returns the reply's payload. The request
-// carries the caller's trace context in its headers.
+// send makes one request and returns the reply's payload. traceparent is the
+// only header a request carries: nothing else of the caller's request is
+// forwarded.
 func (c *Client) send(ctx context.Context, subject string, payload []byte) ([]byte, error) {
 	ctx, cancel := context.WithTimeout(ctx, requestTimeout)
 	defer cancel()
 
 	msg := nats.NewMsg(subject)
 	msg.Data = payload
-	otel.GetTextMapPropagator().Inject(ctx, headerCarrier(msg.Header))
+	if c.traceparent != nil {
+		if value := c.traceparent(ctx); value != "" {
+			msg.Header.Set("traceparent", value)
+		}
+	}
 
 	reply, err := c.bus.request(ctx, msg)
 	if err != nil {
@@ -166,7 +156,7 @@ func (c *Client) SearchAccounts(ctx context.Context, query string, limit int) ([
 	if err != nil {
 		return nil, &LookupError{Subject: subject, Reason: ReasonMalformed}
 	}
-	reply, err := c.send(ctx, subject, payload)
+	reply, err := c.send(ctx, subjectAccountSearch, payload)
 	if err != nil {
 		return nil, err
 	}
@@ -201,7 +191,7 @@ func (c *Client) readAccount(ctx context.Context, req accountReadRequest, first 
 	if err != nil {
 		return UserAccount{}, &LookupError{Subject: subject, Reason: ReasonMalformed}
 	}
-	reply, err := c.send(ctx, subject, payload)
+	reply, err := c.send(ctx, subjectAccountRead, payload)
 	if err != nil {
 		return UserAccount{}, err
 	}

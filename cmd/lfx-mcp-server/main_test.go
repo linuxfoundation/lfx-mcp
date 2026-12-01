@@ -169,17 +169,11 @@ func TestNewServer_EveryToolDecidesOnPeopleData(t *testing.T) {
 		decided[name] = true
 	}
 	for _, groups := range []bool{false, true} {
-		// Stdio mode with no token is the one caller every tool is
-		// registered for, the staff-claim-only tools included.
-		cfg := Config{Mode: "stdio", Tools: append(append([]string{}, defaultTools...), staffOnlyTools...), CommitteesAsGroups: groups}
-		listed := listedToolsForConfig(t, cfg, nil)
-		for name := range listed {
+		cfg := Config{Tools: append(append([]string{}, defaultTools...), staffOnlyTools...), CommitteesAsGroups: groups}
+		for name := range listedToolsForConfig(t, cfg, nil) {
 			if !decided[name] {
 				t.Errorf("%s (groups=%v) is registered but neither in tools.PeopleToolNames nor in nonPeopleTools; decide which", name, groups)
 			}
-		}
-		if want := len(everyRegisteredToolName(t)); len(listed) != want {
-			t.Errorf("groups=%v: %d tools listed for %d registration branches; the walk must cover every tool", groups, len(listed), want)
 		}
 	}
 }

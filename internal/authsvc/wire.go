@@ -57,7 +57,7 @@ type UserAccount struct {
 }
 
 // UserAccountEmail is one e-mail address of an account: UserAccountEmail in
-// pkg/api/user_account.go.
+// pkg/api/user_account.go at 2296a8c.
 type UserAccountEmail struct {
 	Email    string `json:"email"`
 	Primary  bool   `json:"primary"`
@@ -65,7 +65,7 @@ type UserAccountEmail struct {
 }
 
 // UserAccountLogin is one login linked to an account: UserAccountLogin in
-// pkg/api/user_account.go.
+// pkg/api/user_account.go at 2296a8c.
 type UserAccountLogin struct {
 	Provider string `json:"provider"`
 	Handle   string `json:"handle,omitempty"`
@@ -87,7 +87,7 @@ type accountSearchResponse struct {
 }
 
 // UserAccountMatch is one account a search matched: UserAccountMatch in
-// pkg/api/user_account.go.
+// pkg/api/user_account.go at 2296a8c.
 type UserAccountMatch struct {
 	Username string `json:"username"`
 	Name     string `json:"name,omitempty"`

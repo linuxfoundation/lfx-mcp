@@ -797,7 +797,9 @@ tools (`internal/tools/lf_account.go`).
   `TestOnlyThisPackageImportsTheBusLibrary` fails if any other package
   imports the NATS library, `TestThisPackageOnlySendsRequests` if the package
   subscribes, publishes or opens a stream or a key-value store, and
-  `TestWireCopy_MatchesTheOwner` pins the subjects.
+  `TestRequestSubjectsAreExactlyTheThree` if its source names a fourth
+  subject or sends on anything but one of the three subject constants. The
+  package imports the NATS client and the standard library only.
 - **The subjects and wire types are a copy.** `internal/authsvc/wire.go`
   restates the subject names, the reply strings and the wire types of
   `linuxfoundation/lfx-v2-auth-service` (`pkg/constants/subjects.go`,
@@ -813,15 +815,18 @@ tools (`internal/tools/lf_account.go`).
   (`tools.IsStaffClaimCaller`) is that authorization, and on an HTTP server
   with no auth servers the bus is not connected at all
   (`accountLookupWired`).
-- **Never a start-up dependency.** `authsvc.Connect` does not wait for the
-  bus, and an unreachable bus is retried for as long as the process runs.
+- **Never a start-up dependency.** `authsvc.Connect` returns at once: the
+  connection is made in the background and retried for as long as the
+  process runs.
   Without `LFXMCP_NATS_URL` the server starts and both tools answer "not
   configured"; with the bus or the auth service down every other tool works
   and each lookup fails at once. No log line holds the bus address.
-- **Each request** carries the caller's trace context as a `traceparent`
-  header, when the call has one, and a 12 s time-out (the auth service
-  replies within 10 s of starting a request). A whole tool call has a 60 s
-  budget.
+- **Each request** carries a `traceparent` header and a 12 s time-out (the
+  auth service replies within 10 s of starting a request). The header is the
+  trace context of the call, or that of a new unsampled trace when the call
+  is not traced (`otel.Traceparent`); it is the only header, so baggage and
+  every other part of the caller's request stay behind. A whole tool call
+  has a 60 s budget.
 - **Reading a reply.** The error envelope is read before the body. A lookup
   ends as found, no account or failed. "No account" is only the exact reply
   `user not found` to the first request of an identifier. The same reply to
@@ -851,8 +856,11 @@ tools (`internal/tools/lf_account.go`).
   No log line and no span holds an identifier, a query, a result or text of
   the auth service; a failed lookup is logged with its subject, reason and
   position only. `TestLFAccountTools_UseRecord` holds this at debug level for
-  the tools, and `TestLookups_KeepIdentifiersOutOfErrorsAndLogs` for
-  `internal/authsvc`, which logs nothing.
+  the tools, `TestLookups_KeepIdentifiersOutOfErrorsAndLogs` for
+  `internal/authsvc`, which logs nothing, and
+  `TestLFAccountTools_RequestPathLogsAndTracesNothingLookedUp` for the whole
+  request path, the middleware and the SDK's logger included. The caller's
+  own username is on the call's logger and span, as for every tool.
 
 ### MCP Protocol Errors
 

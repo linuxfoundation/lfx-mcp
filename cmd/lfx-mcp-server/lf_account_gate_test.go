@@ -7,12 +7,16 @@ package main
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"log/slog"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"reflect"
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	lfxauth "github.com/linuxfoundation/lfx-mcp/internal/auth"
 	"github.com/linuxfoundation/lfx-mcp/internal/tools"
@@ -233,6 +237,123 @@ func TestLFAccountTools_RequestPathLogsAndTracesNothingLookedUp(t *testing.T) {
 			t.Errorf("a looked-up identifier or a query reached a span: %s", text)
 		}
 	}
+}
+
+// bearerTransport adds a bearer value to every request.
+type bearerTransport struct{ bearer string }
+
+func (b bearerTransport) RoundTrip(r *http.Request) (*http.Response, error) {
+	r = r.Clone(r.Context())
+	r.Header.Set("Authorization", "Bearer "+b.bearer)
+	return http.DefaultTransport.RoundTrip(r)
+}
+
+// TestLFAccountTools_UseRecordCarriesTheCaller pins who the use record says
+// called, on the real request path: over HTTP, through the bearer check, the
+// per-request server and its middleware, the record carries the username of
+// the caller's token as the middleware binds it, with the counts, and has
+// no key of its own for the caller. In stdio mode there is no token: the
+// record is still written, with no username.
+func TestLFAccountTools_UseRecordCarriesTheCaller(t *testing.T) {
+	const username = "staff-caller"
+	callBothTools := func(t *testing.T, session *mcp.ClientSession) {
+		t.Helper()
+		for _, call := range []*mcp.CallToolParams{
+			{Name: "get_lf_accounts", Arguments: map[string]any{"emails": []string{"marker.person@example.test"}, "usernames": []string{"marker-user"}}},
+			{Name: "search_lf_accounts", Arguments: map[string]any{"name": "marker query", "limit": 3}},
+		} {
+			if _, err := session.CallTool(context.Background(), call); err != nil {
+				t.Fatalf("CallTool %s: %v", call.Name, err)
+			}
+		}
+	}
+	useRecords := func(t *testing.T, logs *bytes.Buffer) []map[string]any {
+		t.Helper()
+		var records []map[string]any
+		for _, line := range strings.Split(strings.TrimSpace(logs.String()), "\n") {
+			var record map[string]any
+			if err := json.Unmarshal([]byte(line), &record); err != nil {
+				t.Fatalf("log line is not JSON: %s", line)
+			}
+			if record["msg"] == "LF account tool used" {
+				for _, key := range []string{"time", "level", "msg", "mcp.session.id", "mcp.method.name"} {
+					delete(record, key)
+				}
+				records = append(records, record)
+			}
+		}
+		return records
+	}
+	captureLogs := func(t *testing.T) *bytes.Buffer {
+		t.Helper()
+		logs := &bytes.Buffer{}
+		prev := logger
+		logger = slog.New(slog.NewJSONHandler(logs, nil))
+		t.Cleanup(func() { logger = prev })
+		return logs
+	}
+
+	t.Run("a signed-in caller over HTTP", func(t *testing.T) {
+		logs := captureLogs(t)
+		cfg := Config{Mode: "http", Tools: staffClaimOnlyTools}
+		verifyToken := func(context.Context, string, *http.Request) (*auth.TokenInfo, error) {
+			return &auth.TokenInfo{
+				Scopes:     []string{tools.ScopeRead},
+				Expiration: time.Now().Add(time.Hour),
+				Extra:      map[string]any{"username": username, tools.ClaimLFStaff: true},
+			}, nil
+		}
+		handler := mcp.NewStreamableHTTPHandler(func(r *http.Request) *mcp.Server {
+			return newServer(cfg, "test", auth.TokenInfoFromContext(r.Context()))
+		}, &mcp.StreamableHTTPOptions{Stateless: true})
+		ts := httptest.NewServer(auth.RequireBearerToken(verifyToken, nil)(handler))
+		t.Cleanup(ts.Close)
+
+		client := mcp.NewClient(&mcp.Implementation{Name: "test-client", Version: "0.0.1"}, nil)
+		session, err := client.Connect(context.Background(), &mcp.StreamableClientTransport{
+			Endpoint:   ts.URL,
+			HTTPClient: &http.Client{Transport: bearerTransport{bearer: "any"}},
+		}, nil)
+		if err != nil {
+			t.Fatalf("client connect failed: %v", err)
+		}
+		t.Cleanup(func() { _ = session.Close() })
+		callBothTools(t, session)
+
+		want := []map[string]any{
+			{"username": username, "tool": "get_lf_accounts", "identifiers": 2.0, "outcome": "not_configured", "found": 0.0, "no_account": 0.0, "lookup_failed": 0.0},
+			{"username": username, "tool": "search_lf_accounts", "identifiers": 1.0, "outcome": "not_configured", "matches": 0.0, "limit": 3.0, "limit_reached": false},
+		}
+		if got := useRecords(t, logs); !reflect.DeepEqual(got, want) {
+			t.Errorf("use records:\n got %v\nwant %v", got, want)
+		}
+	})
+
+	t.Run("stdio, no token", func(t *testing.T) {
+		logs := captureLogs(t)
+		server := newServer(Config{Mode: "stdio", Tools: staffClaimOnlyTools}, "test", nil)
+		clientTransport, serverTransport := mcp.NewInMemoryTransports()
+		serverSession, err := server.Connect(context.Background(), serverTransport, nil)
+		if err != nil {
+			t.Fatalf("server connect failed: %v", err)
+		}
+		t.Cleanup(func() { _ = serverSession.Close() })
+		client := mcp.NewClient(&mcp.Implementation{Name: "test-client", Version: "0.0.1"}, nil)
+		session, err := client.Connect(context.Background(), clientTransport, nil)
+		if err != nil {
+			t.Fatalf("client connect failed: %v", err)
+		}
+		t.Cleanup(func() { _ = session.Close() })
+		callBothTools(t, session)
+
+		want := []map[string]any{
+			{"tool": "get_lf_accounts", "identifiers": 2.0, "outcome": "not_configured", "found": 0.0, "no_account": 0.0, "lookup_failed": 0.0},
+			{"tool": "search_lf_accounts", "identifiers": 1.0, "outcome": "not_configured", "matches": 0.0, "limit": 3.0, "limit_reached": false},
+		}
+		if got := useRecords(t, logs); !reflect.DeepEqual(got, want) {
+			t.Errorf("use records:\n got %v\nwant %v", got, want)
+		}
+	})
 }
 
 // TestLoadConfig_MessageBusAddress pins that the address of the platform

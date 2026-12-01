@@ -24,7 +24,6 @@ import (
 	"unicode/utf8"
 
 	"github.com/linuxfoundation/lfx-mcp/internal/authsvc"
-	"github.com/modelcontextprotocol/go-sdk/auth"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
@@ -217,12 +216,13 @@ func RegisterSearchLFAccounts(server *mcp.Server) {
 	}, handleSearchLFAccounts)
 }
 
-// lfAccountUse is the use record of one call of either tool: who called
-// which tool, how much was asked and how it ended, in numbers. It holds no
-// identifier, no query text and nothing the auth service returned.
+// lfAccountUse is the use record of one call of either tool: which tool, how
+// much was asked and how it ended, in numbers. It holds no identifier, no
+// query text and nothing the auth service returned. It has no key of its own
+// for the caller: the server's middleware binds the caller's username to the
+// logger of every tool call, and the record is written through that logger.
 type lfAccountUse struct {
 	tool        string
-	caller      string
 	identifiers int
 	outcome     string
 	counts      []any // alternating keys and values, numbers and booleans only
@@ -239,21 +239,10 @@ const (
 func (u *lfAccountUse) log(ctx context.Context, logger *slog.Logger) {
 	attrs := append([]any{
 		"tool", u.tool,
-		"caller", u.caller,
 		"identifiers", u.identifiers,
 		"outcome", u.outcome,
 	}, u.counts...)
 	logger.InfoContext(ctx, "LF account tool used", attrs...)
-}
-
-// lfAccountCaller returns the LF username of the person calling, from the
-// token; "" in stdio mode, which has none.
-func lfAccountCaller(req *mcp.CallToolRequest) string {
-	var tokenInfo *auth.TokenInfo
-	if req != nil && req.Extra != nil {
-		tokenInfo = req.Extra.TokenInfo
-	}
-	return callerUsername(tokenInfo)
 }
 
 // lfAccountIdentifier is one identifier to look up.
@@ -270,7 +259,6 @@ func handleGetLFAccounts(ctx context.Context, req *mcp.CallToolRequest, args Get
 	logger := newToolLogger(ctx, req)
 	use := &lfAccountUse{
 		tool:        "get_lf_accounts",
-		caller:      lfAccountCaller(req),
 		identifiers: len(args.Emails) + len(args.Usernames),
 		outcome:     lfAccountOutcomeRefused,
 		counts:      []any{"found", 0, "no_account", 0, "lookup_failed", 0},
@@ -469,7 +457,6 @@ func handleSearchLFAccounts(ctx context.Context, req *mcp.CallToolRequest, args 
 	}
 	use := &lfAccountUse{
 		tool:        "search_lf_accounts",
-		caller:      lfAccountCaller(req),
 		identifiers: 1,
 		outcome:     lfAccountOutcomeRefused,
 		counts:      []any{"matches", 0, "limit", limit, "limit_reached", false},

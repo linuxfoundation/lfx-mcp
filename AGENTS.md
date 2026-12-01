@@ -851,16 +851,19 @@ tools (`internal/tools/lf_account.go`).
   duplicate; a field the service adds is not passed on until it is added to
   the result type. Fields are only ever added.
 - **The use record.** Every call of either tool writes one INFO record,
-  `LF account tool used`: the tool, the caller's username from the token, the
-  number of identifiers asked (1 for a search), the outcome and its counts.
+  `LF account tool used`: the tool, the number of identifiers asked (1 for a
+  search), the outcome and its counts, and the caller, as the middleware
+  binds it to the logger of every tool call (`username`, from the token; in
+  stdio mode there is none). The record has no key of its own for the
+  caller. `TestLFAccountTools_UseRecordCarriesTheCaller` holds this on the
+  real request path.
   No log line and no span holds an identifier, a query, a result or text of
   the auth service; a failed lookup is logged with its subject, reason and
   position only. `TestLFAccountTools_UseRecord` holds this at debug level for
   the tools, `TestLookups_KeepIdentifiersOutOfErrorsAndLogs` for
   `internal/authsvc`, which logs nothing, and
   `TestLFAccountTools_RequestPathLogsAndTracesNothingLookedUp` for the whole
-  request path, the middleware and the SDK's logger included. The caller's
-  own username is on the call's logger and span, as for every tool.
+  request path, the middleware and the SDK's logger included.
 
 ### MCP Protocol Errors
 

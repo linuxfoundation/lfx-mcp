@@ -20,7 +20,6 @@ import (
 	"testing"
 
 	"github.com/linuxfoundation/lfx-mcp/internal/authsvc"
-	"github.com/modelcontextprotocol/go-sdk/auth"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
@@ -1018,15 +1017,13 @@ func logRecords(t *testing.T, logs *bytes.Buffer) []map[string]any {
 }
 
 // TestLFAccountTools_UseRecord pins B-15: every call of either tool writes
-// exactly one INFO use record with the tool, the caller's username from the
-// token and the counts, and no log line at debug level, the failures
-// included, holds an identifier, a query, a result or text of the auth
-// service.
+// exactly one INFO use record with the tool and the counts, and no log line
+// at debug level, the failures included, holds an identifier, a query, a
+// result or text of the auth service. The record has no key of its own for
+// the caller: it carries the caller as the middleware binds it to the call's
+// logger, which the server's request-path test holds.
 func TestLFAccountTools_UseRecord(t *testing.T) {
-	const caller = "staff-caller"
-	req := &mcp.CallToolRequest{Extra: &mcp.RequestExtra{TokenInfo: &auth.TokenInfo{
-		Extra: map[string]any{"username": caller, ClaimLFStaff: true},
-	}}}
+	req := &mcp.CallToolRequest{}
 	serviceText := errors.New("nats: no responders available for request")
 
 	newLookup := func() *fakeLFAccountLookup {
@@ -1053,59 +1050,59 @@ func TestLFAccountTools_UseRecord(t *testing.T) {
 				Emails:    []string{"fixture.one@example.org", "nobody@example.org"},
 				Usernames: []string{"fixture-two", "failing-user", "no-such-user"},
 			},
-			want: map[string]any{"tool": "get_lf_accounts", "caller": caller, "identifiers": 5.0, "outcome": "partial", "found": 2.0, "no_account": 2.0, "lookup_failed": 1.0},
+			want: map[string]any{"tool": "get_lf_accounts", "identifiers": 5.0, "outcome": "partial", "found": 2.0, "no_account": 2.0, "lookup_failed": 1.0},
 		},
 		{
 			name: "all found",
 			get:  &GetLFAccountsArgs{Usernames: []string{"fixture-one", "fixture-two"}},
-			want: map[string]any{"tool": "get_lf_accounts", "caller": caller, "identifiers": 2.0, "outcome": "ok", "found": 2.0, "no_account": 0.0, "lookup_failed": 0.0},
+			want: map[string]any{"tool": "get_lf_accounts", "identifiers": 2.0, "outcome": "ok", "found": 2.0, "no_account": 0.0, "lookup_failed": 0.0},
 		},
 		{
 			name:    "the first of three cannot be asked",
 			get:     &GetLFAccountsArgs{Emails: []string{"down@example.org"}, Usernames: []string{"fixture-one", "fixture-two"}},
 			wantErr: true,
-			want:    map[string]any{"tool": "get_lf_accounts", "caller": caller, "identifiers": 3.0, "outcome": "failed", "found": 0.0, "no_account": 0.0, "lookup_failed": 3.0},
+			want:    map[string]any{"tool": "get_lf_accounts", "identifiers": 3.0, "outcome": "failed", "found": 0.0, "no_account": 0.0, "lookup_failed": 3.0},
 		},
 		{
 			name:    "a refused call",
 			get:     &GetLFAccountsArgs{Emails: []string{"fixture.one@example.org", "fixture-one"}},
 			wantErr: true,
-			want:    map[string]any{"tool": "get_lf_accounts", "caller": caller, "identifiers": 2.0, "outcome": "refused", "found": 0.0, "no_account": 0.0, "lookup_failed": 0.0},
+			want:    map[string]any{"tool": "get_lf_accounts", "identifiers": 2.0, "outcome": "refused", "found": 0.0, "no_account": 0.0, "lookup_failed": 0.0},
 		},
 		{
 			name:    "not configured",
 			get:     &GetLFAccountsArgs{Usernames: []string{"fixture-one"}},
 			noBus:   true,
 			wantErr: true,
-			want:    map[string]any{"tool": "get_lf_accounts", "caller": caller, "identifiers": 1.0, "outcome": "not_configured", "found": 0.0, "no_account": 0.0, "lookup_failed": 0.0},
+			want:    map[string]any{"tool": "get_lf_accounts", "identifiers": 1.0, "outcome": "not_configured", "found": 0.0, "no_account": 0.0, "lookup_failed": 0.0},
 		},
 		{
 			name:   "a search with two matches",
 			search: &SearchLFAccountsArgs{Name: "fixture"},
-			want:   map[string]any{"tool": "search_lf_accounts", "caller": caller, "identifiers": 1.0, "outcome": "ok", "matches": 2.0, "limit": 10.0, "limit_reached": false},
+			want:   map[string]any{"tool": "search_lf_accounts", "identifiers": 1.0, "outcome": "ok", "matches": 2.0, "limit": 10.0, "limit_reached": false},
 		},
 		{
 			name:   "a search that reaches its limit",
 			search: &SearchLFAccountsArgs{Name: "fixture", Limit: intValue(2)},
-			want:   map[string]any{"tool": "search_lf_accounts", "caller": caller, "identifiers": 1.0, "outcome": "ok", "matches": 2.0, "limit": 2.0, "limit_reached": true},
+			want:   map[string]any{"tool": "search_lf_accounts", "identifiers": 1.0, "outcome": "ok", "matches": 2.0, "limit": 2.0, "limit_reached": true},
 		},
 		{
 			name:    "a failed search",
 			search:  &SearchLFAccountsArgs{Name: "broken query"},
 			wantErr: true,
-			want:    map[string]any{"tool": "search_lf_accounts", "caller": caller, "identifiers": 1.0, "outcome": "failed", "matches": 0.0, "limit": 10.0, "limit_reached": false},
+			want:    map[string]any{"tool": "search_lf_accounts", "identifiers": 1.0, "outcome": "failed", "matches": 0.0, "limit": 10.0, "limit_reached": false},
 		},
 		{
 			name:    "a query the service refuses",
 			search:  &SearchLFAccountsArgs{Name: "li na", Limit: intValue(5)},
 			wantErr: true,
-			want:    map[string]any{"tool": "search_lf_accounts", "caller": caller, "identifiers": 1.0, "outcome": "refused", "matches": 0.0, "limit": 5.0, "limit_reached": false},
+			want:    map[string]any{"tool": "search_lf_accounts", "identifiers": 1.0, "outcome": "refused", "matches": 0.0, "limit": 5.0, "limit_reached": false},
 		},
 		{
 			name:    "a search for an e-mail address",
 			search:  &SearchLFAccountsArgs{Name: "fixture.one@example.org"},
 			wantErr: true,
-			want:    map[string]any{"tool": "search_lf_accounts", "caller": caller, "identifiers": 1.0, "outcome": "refused", "matches": 0.0, "limit": 10.0, "limit_reached": false},
+			want:    map[string]any{"tool": "search_lf_accounts", "identifiers": 1.0, "outcome": "refused", "matches": 0.0, "limit": 10.0, "limit_reached": false},
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -1163,19 +1160,6 @@ func TestLFAccountTools_UseRecord(t *testing.T) {
 				}
 			}
 		})
-	}
-
-	// A call with no token (stdio mode) still writes its record, with no
-	// caller.
-	var logs bytes.Buffer
-	ctx := WithLogger(context.Background(), slog.New(slog.NewJSONHandler(&logs, &slog.HandlerOptions{Level: slog.LevelDebug})))
-	setupLFAccountTest(t, newLookup())
-	if _, _, err := handleGetLFAccounts(ctx, &mcp.CallToolRequest{}, GetLFAccountsArgs{Usernames: []string{"fixture-one"}}); err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
-	records := logRecords(t, &logs)
-	if len(records) != 1 || records[0]["caller"] != "" {
-		t.Errorf("want one record with an empty caller, got %v", records)
 	}
 }
 

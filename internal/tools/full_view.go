@@ -31,6 +31,20 @@ func IsStaffCaller(tokenInfo *auth.TokenInfo) bool {
 	return tokenInfo == nil || IsLFStaff(tokenInfo) || IsMachineAccount(tokenInfo)
 }
 
+// IsStaffClaimCaller reports whether tokenInfo may use the staff-claim-only
+// tools, which return data about any LF account: a signed-in person whose
+// token carries the lf_staff claim, or no token on a server in stdio mode
+// (stdio), which runs for the person who started it. Unlike IsStaffCaller it
+// admits neither a machine account nor a static API key, whatever claims
+// they carry, nor a request with no token on an HTTP server (one with no
+// auth servers configured).
+func IsStaffClaimCaller(tokenInfo *auth.TokenInfo, stdio bool) bool {
+	if tokenInfo == nil {
+		return stdio
+	}
+	return IsLFStaff(tokenInfo) && !IsMachineAccount(tokenInfo) && !IsAPIKeyCaller(tokenInfo)
+}
+
 // IsAPIKeyCaller reports whether the request was authenticated with a static
 // API key (lfxauth.APIKeyAuthExtraKey). Such callers are LF-configured service
 // integrations that act upstream with the M2M token.

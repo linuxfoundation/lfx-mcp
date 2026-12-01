@@ -141,6 +141,10 @@ var nonPeopleTools = []string{
 	// Staff-only Lens tools: registered for isStaff callers only.
 	"query_lfx_lens", "explore_lfx_semantic_layer", "query_lfx_semantic_layer",
 	"query_lfx_standard_metrics", "read_lfx_semantic_layer_guidance", "read_lfx_standard_metrics_guidance",
+	// LF account lookup: registered only for staff-claim callers
+	// (tools.IsStaffClaimCaller), who all have the full view, so the people
+	// rule has no caller to narrow it for.
+	"get_lf_accounts", "search_lf_accounts",
 	// Out of the rule's scope until the product decides what LFX Self Serve
 	// shows for them (README "People data"): member records, membership key
 	// contacts, org committee seats, and project settings (writers,
@@ -165,11 +169,17 @@ func TestNewServer_EveryToolDecidesOnPeopleData(t *testing.T) {
 		decided[name] = true
 	}
 	for _, groups := range []bool{false, true} {
-		cfg := Config{Tools: append(append([]string{}, defaultTools...), staffOnlyTools...), CommitteesAsGroups: groups}
-		for name := range listedToolsForConfig(t, cfg, nil) {
+		// Stdio mode with no token is the one caller every tool is
+		// registered for, the staff-claim-only tools included.
+		cfg := Config{Mode: "stdio", Tools: append(append([]string{}, defaultTools...), staffOnlyTools...), CommitteesAsGroups: groups}
+		listed := listedToolsForConfig(t, cfg, nil)
+		for name := range listed {
 			if !decided[name] {
 				t.Errorf("%s (groups=%v) is registered but neither in tools.PeopleToolNames nor in nonPeopleTools; decide which", name, groups)
 			}
+		}
+		if want := len(everyRegisteredToolName(t)); len(listed) != want {
+			t.Errorf("groups=%v: %d tools listed for %d registration branches; the walk must cover every tool", groups, len(listed), want)
 		}
 	}
 }

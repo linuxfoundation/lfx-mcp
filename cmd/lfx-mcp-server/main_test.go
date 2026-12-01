@@ -144,7 +144,7 @@ var nonPeopleTools = []string{
 	// LF account lookup: registered only for staff-claim callers
 	// (tools.IsStaffClaimCaller), who all have the full view, so the people
 	// rule has no caller to narrow it for.
-	"get_lf_accounts", "search_lf_accounts",
+	"get_lf_account", "search_lf_accounts",
 	// Out of the rule's scope until the product decides what LFX Self Serve
 	// shows for them (README "People data"): member records, membership key
 	// contacts, org committee seats, and project settings (writers,

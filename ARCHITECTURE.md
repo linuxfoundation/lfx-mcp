@@ -64,7 +64,7 @@ the caller must be staff-equivalent, either via the `lf_staff` claim (from the
 `http://lfx.dev/claims/lf_staff` custom claim) or via the machine-account marker set for M2M
 callers (see "MCP-brokered service APIs" below).
 
-The LF account tools (`get_lf_accounts` and `search_lf_accounts`) are staff-claim-only: on top
+The LF account tools (`get_lf_account` and `search_lf_accounts`) are staff-claim-only: on top
 of the read scope requirement the caller must be a signed-in person whose token carries the
 `lf_staff` claim. A machine account and a static API key do not get them, and neither does a
 request with no token on an HTTP server; in stdio mode, which has no token and runs for the
@@ -228,10 +228,10 @@ three request subjects and its own reply inbox.
 The bus is never a start-up dependency: without its address (`LFXMCP_NATS_URL`) the two tools
 answer "not configured", and with the bus or the auth service down every other tool works. The
 auth service handles one request per subject at a time and bounds the rate of the two account
-subjects, per process; no caller is asked to limit volume. lfx-mcp caps identifiers per call, runs them one
-at a time, does not retry and stops at the first `unavailable`. On the e-mail lookup
-(`email_to_sub`), an existing subject with no `unavailable` reply, every failure reply but the
-exact `user not found` stops the list too. See "The platform message bus" in `AGENTS.md`.
+subjects, per process; no caller is asked to limit volume. A tool call makes one lookup and is
+never retried: `get_lf_account` one account read, `search_lf_accounts` one account search or,
+for an exact e-mail address, the e-mail lookup (`email_to_sub`, an existing subject) and then
+the account read. See "The platform message bus" in `AGENTS.md`.
 
 ---
 

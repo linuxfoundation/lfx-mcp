@@ -61,17 +61,6 @@ func (e *LookupError) Error() string {
 
 func (e *LookupError) Unwrap() error { return e.Err }
 
-// Unreachable reports whether the failure says the auth service cannot be
-// asked right now: the bus failed, the request timed out, or the service
-// replied that the lookup is unavailable. The e-mail lookup has no
-// "unavailable" reply: when its provider fails or throttles it replies its
-// own error text, so any failure of that lookup counts. A caller with more
-// to look up stops asking: nothing here retries.
-func (e *LookupError) Unreachable() bool {
-	return e.Subject == subjectEmailToSub ||
-		e.Reason == ReasonBus || e.Reason == ReasonTimeout || e.Reason == ReasonUnavailable
-}
-
 // Client is the client of the auth service on the platform message bus.
 // Connect makes it. It logs nothing.
 type Client struct {

@@ -210,7 +210,7 @@ var defaultTools = []string{
 	"audit_committee_coverage",
 	// LF account lookup: registered only for staff-claim callers (see
 	// tools.IsStaffClaimCaller).
-	"get_lf_accounts",
+	"get_lf_account",
 	"search_lf_accounts",
 }
 
@@ -1130,8 +1130,8 @@ func newServer(cfg Config, serviceName string, callerToken *auth.TokenInfo) *mcp
 	// LF account tools: staff-claim-only. The branches do not look at the
 	// configuration: without a message bus address the tools are registered
 	// and answer "not configured", as the Lens tools do.
-	if enabledTools["get_lf_accounts"] && canRead && isStaffClaim {
-		tools.RegisterGetLFAccounts(server)
+	if enabledTools["get_lf_account"] && canRead && isStaffClaim {
+		tools.RegisterGetLFAccount(server)
 	}
 	if enabledTools["search_lf_accounts"] && canRead && isStaffClaim {
 		tools.RegisterSearchLFAccounts(server)

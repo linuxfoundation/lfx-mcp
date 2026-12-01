@@ -240,7 +240,7 @@ Adding a new write tool means registering it under `canRead` in `newServer()` (l
 
 **Staff-only tools.** The LFX Lens-backed tools and their guidance (the names in `staffOnlyTools`, `cmd/lfx-mcp-server/main_test.go`) are registered only when `canRead && isStaff`. `isStaff` is `tools.IsStaffCaller(callerToken)`: true for LF staff user tokens (`tools.IsLFStaff`), machine tokens (`tools.IsMachineAccount`) and a nil token (stdio, or HTTP with no `-mcp_api.auth_servers` configured); for every other caller these tools never appear in `tools/list`. A new tool of that kind uses the same gate and is added to `staffOnlyTools`, which `TestNewServer_LensToolsAreStaffOnly` checks.
 
-**Staff-claim-only tools.** A tool that returns data about any LF account is staff-claim-only: it is registered only when `canRead && isStaffClaim`. `isStaffClaim` is `tools.IsStaffClaimCaller(callerToken, cfg.Mode == "stdio")`: true for a signed-in person whose token carries the `lf_staff` claim, and for a nil token in stdio mode. Unlike `isStaff` it is false for a machine account, for a static API key, and for a nil token on an HTTP server (one with no `-mcp_api.auth_servers` configured). The LF account tools (`get_lf_accounts`, `search_lf_accounts`) are the tools of this class today; they are the names in `staffClaimOnlyTools` (`cmd/lfx-mcp-server/lf_account_gate_test.go`), which `TestNewServer_LFAccountToolsAreStaffClaimOnly` checks for every kind of caller. A new tool of that kind uses the same gate and is added to that list; `staffOnlyTools` keeps the Lens tools only.
+**Staff-claim-only tools.** A tool that returns data about any LF account is staff-claim-only: it is registered only when `canRead && isStaffClaim`. `isStaffClaim` is `tools.IsStaffClaimCaller(callerToken, cfg.Mode == "stdio")`: true for a signed-in person whose token carries the `lf_staff` claim, and for a nil token in stdio mode. Unlike `isStaff` it is false for a machine account, for a static API key, and for a nil token on an HTTP server (one with no `-mcp_api.auth_servers` configured). The LF account tools (`get_lf_account`, `search_lf_accounts`) are the tools of this class today; they are the names in `staffClaimOnlyTools` (`cmd/lfx-mcp-server/lf_account_gate_test.go`), which `TestNewServer_LFAccountToolsAreStaffClaimOnly` checks for every kind of caller. A new tool of that kind uses the same gate and is added to that list; `staffOnlyTools` keeps the Lens tools only.
 
 ### People data for non-staff callers
 
@@ -826,45 +826,45 @@ tools (`internal/tools/lf_account.go`).
   trace context of the call, or that of a new unsampled trace when the call
   is not traced (`otel.Traceparent`); it is the only header, so baggage and
   every other part of the caller's request stay behind. A whole tool call
-  has a 60 s budget.
+  has a 30 s budget, which covers its one or two requests.
+- **The two tools.** `search_lf_accounts` finds an LF username: from a name
+  or the start of a username (one request, the account search), or from one
+  exact e-mail address (two requests: the e-mail lookup, then the account
+  read by the id it returned; the match carries the username and nothing
+  else). `get_lf_account` shows the account of one username (one request,
+  the account read).
 - **Reading a reply.** The error envelope is read before the body. A lookup
   ends as found, no account or failed. "No account" is only the exact reply
-  `user not found` to the first request of an identifier. The same reply to
-  the account read that follows a found e-mail, any other failure reply, a
-  reply with no `success` key, a malformed reply, a bus error or a time-out
-  is a failure
-  (`*authsvc.LookupError`) and is never shown as "no account". The user id
-  the e-mail lookup returns stays inside `internal/authsvc`.
+  `user not found` to the first request of a lookup. The same reply to the
+  account read that follows a found e-mail, any other failure reply, a reply
+  with no `success` key, a malformed reply, a bus error or a time-out is a
+  failure (`*authsvc.LookupError`): the tool answers with a tool error, never
+  with "no account" or an empty list. The user id the e-mail lookup returns
+  stays inside `internal/authsvc`.
 - **Volume.** lfx-mcp has no limiter of its own: it runs as stateless pods.
   The auth service handles one request per subject at a time and bounds the
   rate of the two account subjects, per process; no caller is asked to limit
-  volume. lfx-mcp
-  caps identifiers per call (10), runs them one at a time, does not retry and
-  stops at the first `unavailable`: after a failure whose reason is the bus,
-  a time-out or an `unavailable` reply, the rest of the list is marked
-  `lookup_failed` without being asked. The e-mail lookup (`email_to_sub`) is
-  an existing subject with no `unavailable` reply: when its provider fails or
-  throttles it replies its own error text. So on that subject every failure
-  reply (anything but the exact `user not found`) stops the list too, and
-  lfx-mcp stops at the first failure there. A list can therefore end early
-  when the service is at its rate; the caller asks again for those
-  identifiers.
+  volume. A tool call makes one lookup (a search by e-mail makes two
+  requests) and is never retried. The e-mail lookup (`email_to_sub`) is an
+  existing subject, shared with the service's other callers: the server
+  sends one per search by e-mail.
 - **Copied, not modelled.** A found account is copied field by field from
   the auth service's reply into a fixed result type
   (`TestLFAccountResultTypes_AreFixed`). The server holds no connection or
-  provider name of the identity provider, builds no list and removes no
-  duplicate; a field the service adds is not passed on until it is added to
-  the result type. Fields are only ever added.
+  provider name of the identity provider; a field the service adds is not
+  passed on until it is added to the result type. Fields are only ever
+  added.
 - **The use record.** Every call of either tool writes one INFO record,
-  `LF account tool used`: the tool, the number of identifiers asked (1 for a
-  search), the outcome and its counts, and the caller, as the middleware
-  binds it to the logger of every tool call (`username`, from the token; in
-  stdio mode there is none). The record has no key of its own for the
-  caller. `TestLFAccountTools_UseRecordCarriesTheCaller` holds this on the
-  real request path.
-  No log line and no span holds an identifier, a query, a result or text of
-  the auth service; a failed lookup is logged with its subject, reason and
-  position only. `TestLFAccountTools_UseRecord` holds this at debug level for
+  `LF account tool used`: the tool and the outcome, for a search also the
+  number of matches, the limit, `limit_reached` and whether the query was an
+  e-mail address, and the caller, as the middleware binds it to the logger
+  of every tool call (`username`, from the token; in stdio mode there is
+  none). The record has no key of its own for the caller.
+  `TestLFAccountTools_UseRecordCarriesTheCaller` holds this on the real
+  request path.
+  No log line and no span holds a username, an e-mail, a query, a result or
+  text of the auth service; a failed lookup is logged with its subject and
+  reason only. `TestLFAccountTools_UseRecord` holds this at debug level for
   the tools, `TestLookups_KeepIdentifiersOutOfErrorsAndLogs` for
   `internal/authsvc`, which logs nothing, and
   `TestLFAccountTools_RequestPathLogsAndTracesNothingLookedUp` for the whole

@@ -35,7 +35,7 @@ import (
 // return data about any LF account. A tool this list grows by is gated the
 // day it is added.
 var staffClaimOnlyTools = []string{
-	"get_lf_accounts",
+	"get_lf_account",
 	"search_lf_accounts",
 }
 
@@ -119,6 +119,9 @@ func TestNewServer_LFAccountToolsChangeNoOtherListing(t *testing.T) {
 			if !reflect.DeepEqual(with, rest) {
 				t.Errorf("groups=%v, %s: enabling the account tools changed another tool's listing", groups, tc.name)
 			}
+			if _, listed := listedToolJSONForConfig(t, Config{Mode: tc.mode, Tools: slices.Concat(all, []string{"get_lf_accounts"}), CommitteesAsGroups: groups}, tc.token)["get_lf_accounts"]; listed {
+				t.Errorf("groups=%v, %s: get_lf_accounts is listed; the tool is get_lf_account", groups, tc.name)
+			}
 		}
 	}
 	// The same listing under both modes: nothing in the tools names a
@@ -169,7 +172,7 @@ func TestNewServer_LFAccountToolsDecideOnPeopleData(t *testing.T) {
 
 // TestLFAccountTools_RequestPathLogsAndTracesNothingLookedUp drives both
 // tools through newServer and its middleware, with the server's logger at
-// debug level and every span recorded, and pins that no identifier and no
+// debug level and every span recorded, and pins that no username, e-mail or
 // query of a call reaches a log line or a span: not from the handlers, the
 // middleware or the SDK's own logger.
 func TestLFAccountTools_RequestPathLogsAndTracesNothingLookedUp(t *testing.T) {
@@ -198,10 +201,10 @@ func TestLFAccountTools_RequestPathLogsAndTracesNothingLookedUp(t *testing.T) {
 	t.Cleanup(func() { _ = session.Close() })
 
 	for _, call := range []*mcp.CallToolParams{
-		{Name: "get_lf_accounts", Arguments: map[string]any{"emails": []string{"marker.person@example.test"}, "usernames": []string{"marker-user"}}},
-		{Name: "get_lf_accounts", Arguments: map[string]any{"emails": []string{"marker person@example.test"}}},
-		{Name: "search_lf_accounts", Arguments: map[string]any{"name": "marker query"}},
-		{Name: "search_lf_accounts", Arguments: map[string]any{"name": "marker.person@example.test"}},
+		{Name: "get_lf_account", Arguments: map[string]any{"username": "marker-user"}},
+		{Name: "get_lf_account", Arguments: map[string]any{"username": "marker/user"}},
+		{Name: "search_lf_accounts", Arguments: map[string]any{"query": "marker query"}},
+		{Name: "search_lf_accounts", Arguments: map[string]any{"query": "marker.person@example.test"}},
 	} {
 		res, err := session.CallTool(ctx, call)
 		if err != nil {
@@ -216,7 +219,7 @@ func TestLFAccountTools_RequestPathLogsAndTracesNothingLookedUp(t *testing.T) {
 		t.Errorf("want 4 use records, got %d:\n%s", got, logs.String())
 	}
 	if strings.Contains(logs.String(), "marker") {
-		t.Errorf("a looked-up identifier or a query reached the log:\n%s", logs.String())
+		t.Errorf("a looked-up username, e-mail or query reached the log:\n%s", logs.String())
 	}
 	spans := recorder.Ended()
 	if len(spans) < 4 {
@@ -234,7 +237,7 @@ func TestLFAccountTools_RequestPathLogsAndTracesNothingLookedUp(t *testing.T) {
 			}
 		}
 		if strings.Contains(text, "marker") {
-			t.Errorf("a looked-up identifier or a query reached a span: %s", text)
+			t.Errorf("a looked-up username, e-mail or query reached a span: %s", text)
 		}
 	}
 }
@@ -259,8 +262,8 @@ func TestLFAccountTools_UseRecordCarriesTheCaller(t *testing.T) {
 	callBothTools := func(t *testing.T, session *mcp.ClientSession) {
 		t.Helper()
 		for _, call := range []*mcp.CallToolParams{
-			{Name: "get_lf_accounts", Arguments: map[string]any{"emails": []string{"marker.person@example.test"}, "usernames": []string{"marker-user"}}},
-			{Name: "search_lf_accounts", Arguments: map[string]any{"name": "marker query", "limit": 3}},
+			{Name: "get_lf_account", Arguments: map[string]any{"username": "marker-user"}},
+			{Name: "search_lf_accounts", Arguments: map[string]any{"query": "marker.person@example.test", "limit": 3}},
 		} {
 			if _, err := session.CallTool(context.Background(), call); err != nil {
 				t.Fatalf("CallTool %s: %v", call.Name, err)
@@ -321,8 +324,8 @@ func TestLFAccountTools_UseRecordCarriesTheCaller(t *testing.T) {
 		callBothTools(t, session)
 
 		want := []map[string]any{
-			{"username": username, "tool": "get_lf_accounts", "identifiers": 2.0, "outcome": "not_configured", "found": 0.0, "no_account": 0.0, "lookup_failed": 0.0},
-			{"username": username, "tool": "search_lf_accounts", "identifiers": 1.0, "outcome": "not_configured", "matches": 0.0, "limit": 3.0, "limit_reached": false},
+			{"username": username, "tool": "get_lf_account", "outcome": "not_configured"},
+			{"username": username, "tool": "search_lf_accounts", "outcome": "not_configured", "matches": 0.0, "limit": 3.0, "limit_reached": false, "by_email": true},
 		}
 		if got := useRecords(t, logs); !reflect.DeepEqual(got, want) {
 			t.Errorf("use records:\n got %v\nwant %v", got, want)
@@ -347,8 +350,8 @@ func TestLFAccountTools_UseRecordCarriesTheCaller(t *testing.T) {
 		callBothTools(t, session)
 
 		want := []map[string]any{
-			{"tool": "get_lf_accounts", "identifiers": 2.0, "outcome": "not_configured", "found": 0.0, "no_account": 0.0, "lookup_failed": 0.0},
-			{"tool": "search_lf_accounts", "identifiers": 1.0, "outcome": "not_configured", "matches": 0.0, "limit": 3.0, "limit_reached": false},
+			{"tool": "get_lf_account", "outcome": "not_configured"},
+			{"tool": "search_lf_accounts", "outcome": "not_configured", "matches": 0.0, "limit": 3.0, "limit_reached": false, "by_email": true},
 		}
 		if got := useRecords(t, logs); !reflect.DeepEqual(got, want) {
 			t.Errorf("use records:\n got %v\nwant %v", got, want)

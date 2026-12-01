@@ -235,7 +235,11 @@ func splitTrimmed(value string) ([]string, error) {
 	return result, nil
 }
 
-func main() {
+// loadConfig reads the server's configuration: the command-line flags in
+// args first, which provide the defaults, then the LFXMCP_ environment
+// variables, which override them. It exits the process on a value it cannot
+// read.
+func loadConfig(args []string) Config {
 	k := koanf.New(".")
 
 	// Define flags.
@@ -266,7 +270,7 @@ func main() {
 	f.String("lens_api_url", "", "Base URL of the LFX Lens service")
 	f.String("lens_api_audience", "", "Auth0 resource server audience for the LFX Lens API")
 
-	if err := f.Parse(os.Args[1:]); err != nil {
+	if err := f.Parse(args); err != nil {
 		fmt.Fprintf(os.Stderr, "Failed to parse flags: %v\n", err)
 		os.Exit(1)
 	}
@@ -332,6 +336,11 @@ func main() {
 		fmt.Fprintf(os.Stderr, "Failed to unmarshal config: %v\n", err)
 		os.Exit(1)
 	}
+	return cfg
+}
+
+func main() {
+	cfg := loadConfig(os.Args[1:])
 
 	// Initialize logger with JSON handler.
 	// In stdio mode, logs must go to stderr to avoid interfering with MCP protocol on stdout.

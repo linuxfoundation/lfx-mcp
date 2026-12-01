@@ -131,6 +131,8 @@ func (f *fakeLFAccountLookup) SearchAccounts(ctx context.Context, query string, 
 
 func boolValue(b bool) *bool { return &b }
 
+func intValue(n int) *int { return &n }
+
 // fixtureOne has two e-mail addresses, a GitHub login with a handle, a
 // Google login without one and an administrator block; fixtureTwo has no
 // name, no block mark, no linked e-mail and no linked login.
@@ -809,7 +811,7 @@ func TestSearchLFAccounts_Matches(t *testing.T) {
 		lookup := newFakeLFAccountLookup()
 		lookup.matches = three
 		setupLFAccountTest(t, lookup)
-		out, err := callSearchLFAccounts(context.Background(), t, SearchLFAccountsArgs{Name: "fix", Limit: 3})
+		out, err := callSearchLFAccounts(context.Background(), t, SearchLFAccountsArgs{Name: "fix", Limit: intValue(3)})
 		if err != nil {
 			t.Fatalf("unexpected error: %v", err)
 		}
@@ -828,7 +830,7 @@ func TestSearchLFAccounts_Matches(t *testing.T) {
 		lookup := newFakeLFAccountLookup()
 		lookup.matches = three
 		setupLFAccountTest(t, lookup)
-		out, err := callSearchLFAccounts(context.Background(), t, SearchLFAccountsArgs{Name: "fix", Limit: 4})
+		out, err := callSearchLFAccounts(context.Background(), t, SearchLFAccountsArgs{Name: "fix", Limit: intValue(4)})
 		if err != nil {
 			t.Fatalf("unexpected error: %v", err)
 		}
@@ -854,8 +856,9 @@ func TestSearchLFAccounts_RefusesBeforeAnyRequest(t *testing.T) {
 		{"two characters and white space", SearchLFAccountsArgs{Name: "  fi   "}, wantLFAccountSearchLength},
 		{"empty", SearchLFAccountsArgs{}, wantLFAccountSearchLength},
 		{"201 characters", SearchLFAccountsArgs{Name: strings.Repeat("a", 201)}, wantLFAccountSearchLength},
-		{"limit 11", SearchLFAccountsArgs{Name: "fixture", Limit: 11}, wantLFAccountSearchLimitRefusal},
-		{"limit below 1", SearchLFAccountsArgs{Name: "fixture", Limit: -1}, wantLFAccountSearchLimitRefusal},
+		{"limit 0", SearchLFAccountsArgs{Name: "fixture", Limit: intValue(0)}, wantLFAccountSearchLimitRefusal},
+		{"limit 11", SearchLFAccountsArgs{Name: "fixture", Limit: intValue(11)}, wantLFAccountSearchLimitRefusal},
+		{"limit below 1", SearchLFAccountsArgs{Name: "fixture", Limit: intValue(-1)}, wantLFAccountSearchLimitRefusal},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			lookup := newFakeLFAccountLookup()
@@ -877,7 +880,7 @@ func TestSearchLFAccounts_RefusesBeforeAnyRequest(t *testing.T) {
 	// The bounds from the inside: 3 and 200 characters (not bytes) and the
 	// limits 1 and 10 are accepted.
 	for _, args := range []SearchLFAccountsArgs{
-		{Name: "fix"}, {Name: "ünï"}, {Name: strings.Repeat("ü", 200)}, {Name: "fixture", Limit: 1}, {Name: "fixture", Limit: 10},
+		{Name: "fix"}, {Name: "ünï"}, {Name: strings.Repeat("ü", 200)}, {Name: "fixture", Limit: intValue(1)}, {Name: "fixture", Limit: intValue(10)},
 	} {
 		lookup := newFakeLFAccountLookup()
 		setupLFAccountTest(t, lookup)
@@ -886,6 +889,55 @@ func TestSearchLFAccounts_RefusesBeforeAnyRequest(t *testing.T) {
 		}
 		if len(lookup.calls) != 1 {
 			t.Errorf("%+v: want one request, got %v", args, lookup.calls)
+		}
+	}
+}
+
+// TestSearchLFAccounts_LimitAsAClientSendsIt pins the limit on raw MCP
+// arguments, where a limit left out and a limit of 0 differ: the first
+// takes the default of 10, the second is refused before any request, and
+// the bounds 1 and 10 are accepted.
+func TestSearchLFAccounts_LimitAsAClientSendsIt(t *testing.T) {
+	server := mcp.NewServer(&mcp.Implementation{Name: "test-server", Version: "0.0.1"}, nil)
+	RegisterSearchLFAccounts(server)
+	ctx := context.Background()
+	clientTransport, serverTransport := mcp.NewInMemoryTransports()
+	serverSession, err := server.Connect(ctx, serverTransport, nil)
+	if err != nil {
+		t.Fatalf("server connect failed: %v", err)
+	}
+	t.Cleanup(func() { _ = serverSession.Close() })
+	client := mcp.NewClient(&mcp.Implementation{Name: "test-client", Version: "0.0.1"}, nil)
+	session, err := client.Connect(ctx, clientTransport, nil)
+	if err != nil {
+		t.Fatalf("client connect failed: %v", err)
+	}
+	t.Cleanup(func() { _ = session.Close() })
+
+	for _, tc := range []struct {
+		arguments string
+		wantLimit int // 0: refused, no request
+	}{
+		{`{"name":"fixture"}`, 10},
+		{`{"name":"fixture","limit":1}`, 1},
+		{`{"name":"fixture","limit":10}`, 10},
+		{`{"name":"fixture","limit":0}`, 0},
+		{`{"name":"fixture","limit":11}`, 0},
+	} {
+		lookup := newFakeLFAccountLookup()
+		setupLFAccountTest(t, lookup)
+		res, err := session.CallTool(ctx, &mcp.CallToolParams{Name: "search_lf_accounts", Arguments: json.RawMessage(tc.arguments)})
+		if err != nil {
+			t.Fatalf("%s: CallTool: %v", tc.arguments, err)
+		}
+		if tc.wantLimit == 0 {
+			if !res.IsError || resultText(t, res) != wantLFAccountSearchLimitRefusal || len(lookup.calls) != 0 {
+				t.Errorf("%s: want the limit refusal and no request, got %q and %v", tc.arguments, resultText(t, res), lookup.calls)
+			}
+			continue
+		}
+		if want := []lfAccountLookupCall{{Kind: "search", Value: "fixture", Limit: tc.wantLimit}}; res.IsError || !reflect.DeepEqual(lookup.calls, want) {
+			t.Errorf("%s: lookups = %v (error: %v), want %v", tc.arguments, lookup.calls, res.IsError, want)
 		}
 	}
 }
@@ -1034,7 +1086,7 @@ func TestLFAccountTools_UseRecord(t *testing.T) {
 		},
 		{
 			name:   "a search that reaches its limit",
-			search: &SearchLFAccountsArgs{Name: "fixture", Limit: 2},
+			search: &SearchLFAccountsArgs{Name: "fixture", Limit: intValue(2)},
 			want:   map[string]any{"tool": "search_lf_accounts", "caller": caller, "identifiers": 1.0, "outcome": "ok", "matches": 2.0, "limit": 2.0, "limit_reached": true},
 		},
 		{
@@ -1045,7 +1097,7 @@ func TestLFAccountTools_UseRecord(t *testing.T) {
 		},
 		{
 			name:    "a query the service refuses",
-			search:  &SearchLFAccountsArgs{Name: "li na", Limit: 5},
+			search:  &SearchLFAccountsArgs{Name: "li na", Limit: intValue(5)},
 			wantErr: true,
 			want:    map[string]any{"tool": "search_lf_accounts", "caller": caller, "identifiers": 1.0, "outcome": "refused", "matches": 0.0, "limit": 5.0, "limit_reached": false},
 		},

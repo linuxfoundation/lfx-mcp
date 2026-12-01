@@ -169,8 +169,10 @@ type lfAccountLogin struct {
 
 // SearchLFAccountsArgs defines the input of search_lf_accounts.
 type SearchLFAccountsArgs struct {
-	Name  string `json:"name" jsonschema:"The start of a name, given name, family name or LF username: 3 to 200 characters, not an e-mail address"`
-	Limit int    `json:"limit,omitempty" jsonschema:"Maximum number of matches to return, 1 to 10 (default 10)"`
+	Name string `json:"name" jsonschema:"The start of a name, given name, family name or LF username: 3 to 200 characters, not an e-mail address"`
+	// Limit is a pointer so that a limit left out, which takes the default,
+	// can be told from one given as 0, which is refused.
+	Limit *int `json:"limit,omitempty" jsonschema:"Maximum number of matches to return, 1 to 10 (default 10)"`
 }
 
 // lfAccountSearchResult is the output of search_lf_accounts. There is no
@@ -461,9 +463,9 @@ func isLFAccountUsername(username string) bool {
 // tool error, never an empty list.
 func handleSearchLFAccounts(ctx context.Context, req *mcp.CallToolRequest, args SearchLFAccountsArgs) (*mcp.CallToolResult, lfAccountSearchResult, error) {
 	logger := newToolLogger(ctx, req)
-	limit := args.Limit
-	if limit == 0 {
-		limit = maxLFAccountSearchLimit
+	limit := maxLFAccountSearchLimit
+	if args.Limit != nil {
+		limit = *args.Limit
 	}
 	use := &lfAccountUse{
 		tool:        "search_lf_accounts",

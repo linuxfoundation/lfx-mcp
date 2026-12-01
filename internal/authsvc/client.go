@@ -177,11 +177,10 @@ func (c *Client) SearchAccounts(ctx context.Context, query string, limit int) ([
 		return nil, &LookupError{Subject: subject, Reason: ReasonService}
 	}
 	var body accountSearchResponse
-	if err := json.Unmarshal(reply, &body); err != nil {
+	if err := json.Unmarshal(reply, &body); err != nil || body.Users == nil {
+		// A success always carries the list, [] when nothing matched: a
+		// reply without it is not the answer "nothing matched".
 		return nil, &LookupError{Subject: subject, Reason: ReasonMalformed}
-	}
-	if body.Users == nil {
-		return []UserAccountMatch{}, nil
 	}
 	return body.Users, nil
 }

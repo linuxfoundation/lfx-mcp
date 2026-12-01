@@ -293,10 +293,10 @@ func TestAccountRead_DropsWhatTheWireTypeDoesNotHave(t *testing.T) {
 	}
 }
 
-// TestSearchAccounts pins how the search's reply is read: an empty list is
-// an answer, the service's refusal of a query is ErrSearchRefused, and every
-// other outcome is a LookupError, never an empty list. Nothing is asked
-// twice.
+// TestSearchAccounts pins how the search's reply is read: an explicit empty
+// list is the answer "nothing matched", the service's refusal of a query is
+// ErrSearchRefused, and every other outcome, a success with no list
+// included, is a LookupError, never an empty list. Nothing is asked twice.
 func TestSearchAccounts(t *testing.T) {
 	for _, tc := range []struct {
 		name        string
@@ -307,7 +307,8 @@ func TestSearchAccounts(t *testing.T) {
 		wantStop    bool
 	}{
 		{name: "nothing matched", reply: reply(`{"success":true,"users":[]}`), wantMatches: 0},
-		{name: "a success with no list is an empty list", reply: reply(`{"success":true}`), wantMatches: 0},
+		{name: "a success with no list", reply: reply(`{"success":true}`), wantMatches: -1, wantReason: ReasonMalformed},
+		{name: "a success with a null list", reply: reply(`{"success":true,"users":null}`), wantMatches: -1, wantReason: ReasonMalformed},
 		{name: "the service refuses the query", reply: reply(`{"success":false,"error":"invalid request"}`), wantMatches: -1, wantRefused: true},
 		{name: "unavailable", reply: reply(`{"success":false,"error":"user account search is unavailable"}`), wantMatches: -1, wantReason: ReasonUnavailable, wantStop: true},
 		{name: "bus error", reply: fail(nats.ErrNoResponders), wantMatches: -1, wantReason: ReasonBus, wantStop: true},

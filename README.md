@@ -404,9 +404,9 @@ These tools are available only to Linux Foundation staff; they do not appear in 
 
 These tools are available only to signed-in Linux Foundation staff and contractor accounts; they do not appear in the tool list for other accounts.
 
-| Tool                 | Description                                                                                              |
-|----------------------|----------------------------------------------------------------------------------------------------------|
-| `get_lf_accounts`    | Look up LF accounts by exact e-mail address or LF username: username, display name, e-mails, linked logins and the administrator block |
+| Tool                 | Description                                                                                                                                |
+|----------------------|--------------------------------------------------------------------------------------------------------------------------------------------|
+| `get_lf_accounts`    | Look up LF accounts by exact e-mail address or LF username: username, display name, e-mails, linked logins and the administrator block     |
 | `search_lf_accounts` | Search LF accounts by the start of a name, given name, family name or LF username: usernames and the name on each account's sign-in record |
 
 ### Utility

@@ -26,6 +26,7 @@ lfx-mcp/
 │   └── lfx-mcp-server/     # Main application entry point
 ├── internal/
 │   ├── auth/               # JWT and API-key verification
+│   ├── authsvc/            # LFX auth service client on the platform message bus (NATS)
 │   ├── lfxv2/              # LFX V2 API client
 │   ├── otel/               # OpenTelemetry instrumentation
 │   ├── serviceapi/         # Shared service API helpers
@@ -62,6 +63,7 @@ The HTTP server is designed to run across multiple pods without coordination:
 - **Streamable HTTP vs. old SSE transport**: Responses may use SSE framing (`text/event-stream`) within a single request/response cycle. This is not the deprecated long-lived SSE transport, so no connection affinity is needed between requests.
 - **No sticky sessions required**: Because all state is either per-request or independently cached per pod, round-robin load balancing works without Kubernetes session affinity.
 - **In-memory caches are all safe**: Token exchange, slug resolver, client credentials, and JWKS caches are performance-only; each pod warms independently and misses trigger upstream re-fetches.
+- **One message bus connection per pod, requests only**: when `LFXMCP_NATS_URL` is set, each pod holds one connection to the platform message bus (`internal/authsvc`). It only sends requests: no subscription, no consumer and no state, so pods stay interchangeable. The bus is never a start-up dependency (see [The platform message bus](#the-platform-message-bus)).
 
 **Stateless mode limitation**: The server cannot make client callbacks (e.g., `ListRoots`, `CreateMessage`, `Elicit`) in stateless mode. We do not use any of these currently. If sampling or elicitation features are ever needed, stateless mode would need to be reconsidered.
 
@@ -210,7 +212,7 @@ mcpLogger.Error("tool operation failed", "error", err)
 
 ## Adding New Tools
 
-The MCP Go SDK provides a simple pattern for adding tools. Tools are implemented in the `internal/tools` package and registered with the server. Each `Register<ToolName>` function calls `mcp.AddTool` directly. Scope enforcement is split between registration time and call time in `newServer()` (see below) — only staff-only tools are ever absent from `tools/list`; read and write tools are always registered for an authenticated caller, and write tools additionally enforce `manage:all` at call time.
+The MCP Go SDK provides a simple pattern for adding tools. Tools are implemented in the `internal/tools` package and registered with the server. Each `Register<ToolName>` function calls `mcp.AddTool` directly. Scope enforcement is split between registration time and call time in `newServer()` (see below) — only the staff-only and staff-claim-only tools are ever absent from `tools/list`; read and write tools are always registered for an authenticated caller, and write tools additionally enforce `manage:all` at call time.
 
 ### Scope Enforcement
 
@@ -232,11 +234,13 @@ Registration and enforcement then diverge by tool class:
 - **Write tools** (listed in `tools.ManageScopeTools`) are *also* registered when `canRead` — not gated on `canManage` — so a read-only caller can still discover the tool and its input schema. `manage:all` is enforced at the HTTP layer instead, by `requireManageScopeHTTP` in `main.go`: it inspects the JSON-RPC body of each `/mcp` POST, and a `tools/call` for a name in `tools.ManageScopeTools` from a caller without `canManage` gets an HTTP `403` with a `WWW-Authenticate: Bearer error="insufficient_scope"` challenge, without ever reaching the MCP handler. This lets an OAuth client request `read:all` up front and step up to `manage:all` only when the user actually attempts a write, rather than needing both scopes from the first consent screen. The OAuth Protected Resource Metadata document (`scopes_supported`) accordingly advertises both `read:all` and `manage:all` by default (`tools.DefaultScopes()`), so a client can request both up front if it chooses to — the per-call 403 is still what tells a caller which scope a specific tool needs, not the PRM. A client that ignores advertised scopes entirely (see `tools.IsScopeBlindClient`) is treated as having requested `tools.DefaultScopes()` (including `manage:all`): such a client offers no consent UI to withhold a scope from, so it gets the same default behavior any other client gets by requesting both scopes up front, and users rely on per-call "ask" policies for write tools regardless of how the scope was granted.
 - **Staff-only tools** (the LFX Lens-backed tools and their guidance) are gated on the `lf_staff` JWT claim in addition to `canRead`, and remain absent from `tools/list` for non-staff callers — the claim cannot be stepped up like a scope, so there is nothing to discover ahead of time.
 
-In stdio mode (no auth token), `callerToken` is `nil`, so `canRead`/`canManage`/`isStaff` are all `true` and every enabled tool is registered without restriction (there is no HTTP layer, so `requireManageScopeHTTP` never runs).
+In stdio mode (no auth token), `callerToken` is `nil`, so `canRead`/`canManage`/`isStaff`/`isStaffClaim` are all `true` and every enabled tool is registered without restriction (there is no HTTP layer, so `requireManageScopeHTTP` never runs).
 
 Adding a new write tool means registering it under `canRead` in `newServer()` (like a read tool) and adding its name to `tools.ManageScopeTools` in `internal/tools/scopes.go`, so the step-up middleware knows to gate it at call time.
 
 **Staff-only tools.** The LFX Lens-backed tools and their guidance (the names in `staffOnlyTools`, `cmd/lfx-mcp-server/main_test.go`) are registered only when `canRead && isStaff`. `isStaff` is `tools.IsStaffCaller(callerToken)`: true for LF staff user tokens (`tools.IsLFStaff`), machine tokens (`tools.IsMachineAccount`) and a nil token (stdio, or HTTP with no `-mcp_api.auth_servers` configured); for every other caller these tools never appear in `tools/list`. A new tool of that kind uses the same gate and is added to `staffOnlyTools`, which `TestNewServer_LensToolsAreStaffOnly` checks.
+
+**Staff-claim-only tools.** A tool that returns data about any LF account is staff-claim-only: it is registered only when `canRead && isStaffClaim`. `isStaffClaim` is `tools.IsStaffClaimCaller(callerToken, cfg.Mode == "stdio")`: true for a signed-in person whose token carries the `lf_staff` claim, and for a nil token in stdio mode. Unlike `isStaff` it is false for a machine account, for a static API key, and for a nil token on an HTTP server (one with no `-mcp_api.auth_servers` configured). The LF account tools (`get_lf_account`, `search_lf_accounts`) are the tools of this class today; they are the names in `staffClaimOnlyTools` (`cmd/lfx-mcp-server/lf_account_gate_test.go`), which `TestNewServer_LFAccountToolsAreStaffClaimOnly` checks for every kind of caller. A new tool of that kind uses the same gate and is added to that list; `staffOnlyTools` keeps the Lens tools only.
 
 ### People data for non-staff callers
 
@@ -259,7 +263,9 @@ any signed-in user; the MCP server applies the intended rule ahead of the
 platform fix. Member records, membership key contacts, org committee seats
 and project settings are not under the rule yet (product decisions
 pending); `nonPeopleTools` in `cmd/lfx-mcp-server/main_test.go` records
-that.
+that. The LF account tools are outside the rule too: they are registered
+only for staff-claim callers, who all have the full view, so the rule has
+no caller to narrow them for.
 
 - **Full view** is `tools.IsFullViewCaller(callerToken)`: `IsStaffCaller`
   (nil token, `lf_staff`, machine account) **or** `IsAPIKeyCaller` (a static
@@ -399,7 +405,7 @@ when the service enforces the rule.
 2. **Define the input struct** with JSON schema tags
 3. **Implement the handler function** with tool logic
 4. **Create a registration function** calling `mcp.AddTool` directly
-5. **Call the registration function** in `main.go`, gated on `canRead` (add write tools to `tools.ManageScopeTools` too — see Scope Enforcement above) or, for staff-only tools, `canRead && isStaff`
+5. **Call the registration function** in `main.go`, gated on `canRead` (add write tools to `tools.ManageScopeTools` too — see Scope Enforcement above), for staff-only tools on `canRead && isStaff`, or for staff-claim-only tools on `canRead && isStaffClaim`
 
 ### Example Tool Implementation
 
@@ -698,6 +704,7 @@ The server supports configuration via environment variables with the `LFXMCP_` p
 | `-onboarding_api_audience`      | `LFXMCP_ONBOARDING_API_AUDIENCE`      | —              | Auth0 resource server audience for the member onboarding API      |
 | `-lens_api_url`                 | `LFXMCP_LENS_API_URL`                 | —              | Base URL of the LFX Lens service                                  |
 | `-lens_api_audience`            | `LFXMCP_LENS_API_AUDIENCE`            | —              | Auth0 resource server audience for the LFX Lens API               |
+| `-nats_url`                     | `LFXMCP_NATS_URL`                     | —              | Platform message bus (NATS) URL, for the LF account tools         |
 
 ## MCP Client OAuth Registration (CIMD, not DCR)
 
@@ -768,6 +775,108 @@ The service API tools behind `internal/serviceapi` (Discord, email, member
 onboarding, LFX Lens and the semantic layer) do not use this mapping: there
 the MCP server is the authorization gate, and a 404 means not found.
 
+### The platform message bus
+
+`internal/authsvc` is the server's one client on the LFX platform message bus
+(NATS). It asks the LFX auth service for LF accounts, for the two LF account
+tools (`internal/tools/lf_account.go`).
+
+- **What the bus is for.** The bus serves these staff-claim-only brokered
+  lookups and nothing else. No tool that acts with the caller's token and no
+  read of a platform resource goes through it: those go through the LFX APIs,
+  which authorize the caller. A third subject is a change to the server's
+  client families and is agreed with the repository's maintainers before it
+  is built. When the bus gains per-subject permissions, this client takes a
+  user limited to its two request subjects and its own reply inbox.
+- **Requests only, two subjects.** The package sends requests on
+  `lfx.auth-service.user_account.read` and
+  `lfx.auth-service.user_account.search`. It exports only `Connect`, `Close`
+  and the typed lookups (`AccountByUsername`, `SearchAccounts`) with the
+  errors they return; the connection, the generic
+  request and the subject names are unexported. Tests hold this:
+  `TestOnlyThisPackageImportsTheBusLibrary` fails if any other package
+  imports the NATS library, `TestThisPackageOnlySendsRequests` if the package
+  subscribes, publishes or opens a stream or a key-value store, and
+  `TestRequestSubjectsAreExactlyTheTwo` if its source names a third
+  subject or sends on anything but one of the two subject constants. The
+  package imports the NATS client and the standard library only.
+- **The subjects and wire types are a copy.** `internal/authsvc/wire.go`
+  restates the subject names, the reply strings and the wire types of
+  `linuxfoundation/lfx-v2-auth-service` (`pkg/constants/subjects.go`,
+  `pkg/api/user_account.go`), each with the commit or tag it was copied from,
+  because that module declares a newer Go version than this one.
+  `TestWireCopy_MatchesTheOwner` holds the copy to the replies the auth
+  service pins. lfx-mcp imports `pkg/api` and `pkg/constants` from the auth
+  service's module, and drops the copy, once lfx-mcp's Go version reaches
+  that module's.
+- **The gate is the authorization.** The auth service's account subjects are
+  for trusted internal services: they verify no caller token, so this server
+  authorizes the person. No token is sent. The registration gate
+  (`tools.IsStaffClaimCaller`) is that authorization, and on an HTTP server
+  with no auth servers the bus is not connected at all
+  (`accountLookupWired`).
+- **Never a start-up dependency.** `authsvc.Connect` returns at once: the
+  connection is made in the background and retried for as long as the
+  process runs.
+  Without `LFXMCP_NATS_URL` the server starts and both tools answer "not
+  configured"; with the bus or the auth service down every other tool works
+  and each lookup fails at once. No log line holds the bus address.
+- **Each request** carries a `traceparent` header and a 12 s time-out (the
+  auth service replies within 10 s of starting a request). The header is the
+  trace context of the call, or that of a new unsampled trace when the call
+  is not traced (`otel.Traceparent`); it is the only header, so baggage and
+  every other part of the caller's request stay behind. A whole tool call
+  has a 30 s budget, which covers its one request.
+- **The two tools are two steps: find, then retrieve.** `search_lf_accounts`
+  is the find step: LF usernames from a name, the start of a username, or an
+  e-mail address or its start. It is one request to the account search, with
+  the query as given: the auth service decides what matches, and the server
+  routes nothing and restates none of its matching rules. That search is
+  broad on purpose, so a match found by e-mail is a lead, not proof that the
+  address belongs to the account: the description says so and points to the
+  verified marks that `get_lf_account` shows. `get_lf_account` is the
+  retrieve step: the account of one username (one request, the account
+  read). The descriptions name the step and the other tool, and the messages
+  follow: a match points to `get_lf_account` (`next_step`), and "no account"
+  on a get points back to `search_lf_accounts`.
+- **The username rule is the auth service's.** `get_lf_account` refuses,
+  before any request, only what the account read refuses: after trimming, an
+  empty username, one over 128 characters, invalid UTF-8 or a control
+  character. Usernames issued long ago hold spaces and other marks, so any
+  other character is sent.
+- **Reading a reply.** The error envelope is read before the body. A lookup
+  ends as found, no account or failed. "No account" is only the exact reply
+  `user not found` to the account read. Any other failure reply, a reply
+  with no `success` key, a malformed reply (a found account without its
+  `emails` or `logins` list, or a search success without `users`, is one:
+  the service always sends the lists), a bus error or a time-out is a
+  failure (`*authsvc.LookupError`): the tool answers with a tool error, never
+  with "no account" or an empty list.
+- **Volume.** lfx-mcp has no limiter of its own: it runs as stateless pods.
+  The auth service handles one request per subject at a time and bounds the
+  rate of the two account subjects, per process; no caller is asked to limit
+  volume. A tool call makes one request and is never retried.
+- **Copied, not modelled.** A found account is copied field by field from
+  the auth service's reply into a fixed result type
+  (`TestLFAccountResultTypes_AreFixed`). The server holds no connection or
+  provider name of the identity provider; a field the service adds is not
+  passed on until it is added to the result type. Fields are only ever
+  added.
+- **The use record.** Every call of either tool writes one INFO record,
+  `LF account tool used`: the tool and the outcome, for a search also the
+  number of matches, the limit and `limit_reached`, and the caller, as the middleware binds it to the logger
+  of every tool call (`username`, from the token; in stdio mode there is
+  none). The record has no key of its own for the caller.
+  `TestLFAccountTools_UseRecordCarriesTheCaller` holds this on the real
+  request path.
+  No log line and no span holds a username, an e-mail, a query, a result or
+  text of the auth service; a failed lookup is logged with its subject and
+  reason only. `TestLFAccountTools_UseRecord` holds this at debug level for
+  the tools, `TestLookups_KeepIdentifiersOutOfErrorsAndLogs` for
+  `internal/authsvc`, which logs nothing, and
+  `TestLFAccountTools_RequestPathLogsAndTracesNothingLookedUp` for the whole
+  request path, the middleware and the SDK's logger included.
+
 ### MCP Protocol Errors
 
 The SDK handles most protocol-level errors automatically. Tool implementation should focus on business logic errors.
@@ -778,6 +887,7 @@ The SDK handles most protocol-level errors automatically. Tool implementation sh
 
 - `github.com/modelcontextprotocol/go-sdk` - Official MCP Go SDK
 - `github.com/google/jsonschema-go` - JSON schema generation (indirect)
+- `github.com/nats-io/nats.go` - NATS client, used by `internal/authsvc` only
 
 ### Development Tools
 

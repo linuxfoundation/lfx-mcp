@@ -28,6 +28,7 @@ import (
 	"github.com/knadh/koanf/providers/env/v2"
 	"github.com/knadh/koanf/v2"
 	lfxauth "github.com/linuxfoundation/lfx-mcp/internal/auth"
+	"github.com/linuxfoundation/lfx-mcp/internal/authsvc"
 	"github.com/linuxfoundation/lfx-mcp/internal/lfxv2"
 	localOtel "github.com/linuxfoundation/lfx-mcp/internal/otel"
 	"github.com/linuxfoundation/lfx-mcp/internal/serviceapi"
@@ -83,6 +84,11 @@ type Config struct {
 	OnboardingAPIAudience string `koanf:"onboarding_api_audience"`
 	LensAPIURL            string `koanf:"lens_api_url"`
 	LensAPIAudience       string `koanf:"lens_api_audience"`
+
+	// NATSURL is the address of the LFX platform message bus, which the LF
+	// account tools use to ask the auth service. Empty: those tools answer
+	// "not configured".
+	NATSURL string `koanf:"nats_url"`
 
 	// Feature flags.
 	CommitteesAsGroups bool `koanf:"committees_as_groups"`
@@ -202,6 +208,10 @@ var defaultTools = []string{
 	"count_lfx_resources",
 	"get_org_committee_seats",
 	"audit_committee_coverage",
+	// LF account lookup: registered only for staff-claim callers (see
+	// tools.IsStaffClaimCaller).
+	"get_lf_account",
+	"search_lf_accounts",
 }
 
 var logger *slog.Logger
@@ -235,7 +245,11 @@ func splitTrimmed(value string) ([]string, error) {
 	return result, nil
 }
 
-func main() {
+// loadConfig reads the server's configuration: the command-line flags in
+// args first, which provide the defaults, then the LFXMCP_ environment
+// variables, which override them. It exits the process on a value it cannot
+// read.
+func loadConfig(args []string) Config {
 	k := koanf.New(".")
 
 	// Define flags.
@@ -265,8 +279,9 @@ func main() {
 	f.String("onboarding_api_audience", "", "Auth0 resource server audience for the member onboarding API")
 	f.String("lens_api_url", "", "Base URL of the LFX Lens service")
 	f.String("lens_api_audience", "", "Auth0 resource server audience for the LFX Lens API")
+	f.String("nats_url", "", "URL of the LFX platform message bus (NATS), used by the LF account tools")
 
-	if err := f.Parse(os.Args[1:]); err != nil {
+	if err := f.Parse(args); err != nil {
 		fmt.Fprintf(os.Stderr, "Failed to parse flags: %v\n", err)
 		os.Exit(1)
 	}
@@ -332,6 +347,11 @@ func main() {
 		fmt.Fprintf(os.Stderr, "Failed to unmarshal config: %v\n", err)
 		os.Exit(1)
 	}
+	return cfg
+}
+
+func main() {
+	cfg := loadConfig(os.Args[1:])
 
 	// Initialize logger with JSON handler.
 	// In stdio mode, logs must go to stderr to avoid interfering with MCP protocol on stdout.
@@ -533,6 +553,22 @@ func main() {
 		}
 	}
 
+	// Connect the LF account tools to the auth service on the platform
+	// message bus. The bus is never a start-up dependency: Connect does not
+	// wait for it, and a server without it serves every other tool. No log
+	// line here holds the address.
+	if cfg.NATSURL != "" {
+		if !accountLookupWired(cfg) {
+			logger.Warn("nats_url is set but mcp_api.auth_servers is not - the LF account tools need a signed-in caller and will not be available")
+		} else if accountClient, err := authsvc.Connect(cfg.NATSURL, logger, localOtel.Traceparent); err != nil {
+			logger.Warn("failed to set up the message bus connection - the LF account tools will not be available", errKey, err)
+		} else {
+			defer accountClient.Close()
+			tools.SetLFAccountConfig(&tools.LFAccountConfig{Client: accountClient})
+			logger.Info("LF account tools configured")
+		}
+	}
+
 	// Validate configuration for HTTP mode.
 	if cfg.Mode == "http" {
 		if len(cfg.MCPAPI.AuthServers) == 0 {
@@ -557,6 +593,18 @@ func main() {
 		logger.With(errKey, fmt.Errorf("invalid mode: %s", cfg.Mode)).Error("invalid mode (must be 'stdio' or 'http')")
 		os.Exit(1)
 	}
+}
+
+// accountLookupWired reports whether the server connects the LF account
+// tools to the platform message bus: it has a bus address, and it is not an
+// HTTP server without auth servers. Such a server verifies no caller, so the
+// tools are registered for none of its callers (tools.IsStaffClaimCaller)
+// and the bus is not used at all.
+func accountLookupWired(cfg Config) bool {
+	if cfg.NATSURL == "" {
+		return false
+	}
+	return cfg.Mode != "http" || len(cfg.MCPAPI.AuthServers) > 0
 }
 
 // mcpOTelMiddleware creates middleware that instruments all MCP method calls with
@@ -848,6 +896,12 @@ func newServer(cfg Config, serviceName string, callerToken *auth.TokenInfo) *mcp
 	// staff-equivalent for tool registration purposes.
 	isStaff := tools.IsStaffCaller(callerToken)
 
+	// The staff-claim-only tools return data about any LF account, so they
+	// take the lf_staff claim itself: a signed-in person, never a machine
+	// account or an API key. A request with no token passes only in stdio
+	// mode, which runs for the person who started it.
+	isStaffClaim := tools.IsStaffClaimCaller(callerToken, cfg.Mode == "stdio")
+
 	// People data for callers without full view follows what LFX Self Serve
 	// shows them on screen. The decision is taken once here, from the same
 	// token that drives registration, and handed to handlers through the
@@ -1071,6 +1125,16 @@ func newServer(cfg Config, serviceName string, callerToken *auth.TokenInfo) *mcp
 	}
 	if enabledTools["read_lfx_standard_metrics_guidance"] && canRead && isStaff {
 		tools.RegisterStandardMetricsGuidance(server)
+	}
+
+	// LF account tools: staff-claim-only. The branches do not look at the
+	// configuration: without a message bus address the tools are registered
+	// and answer "not configured", as the Lens tools do.
+	if enabledTools["get_lf_account"] && canRead && isStaffClaim {
+		tools.RegisterGetLFAccount(server)
+	}
+	if enabledTools["search_lf_accounts"] && canRead && isStaffClaim {
+		tools.RegisterSearchLFAccounts(server)
 	}
 
 	return server

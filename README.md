@@ -262,6 +262,7 @@ Notes:
 - The server also warns (without refusing to start) if the token's `aud` claim doesn't appear to match `-lfx_api_url`/`LFXMCP_LFX_API_URL`, since a mismatched audience would otherwise only surface as a confusing 401 on the first LFX API call.
 - Because there is no MCP-level OAuth in stdio mode, all tools enabled via `-tools`/`LFXMCP_TOOLS` are registered without the read/manage scope gating that applies to HTTP mode.
 - The `user_info` tool also accepts `-lfx_token`/`LFXMCP_LFX_TOKEN` as its `/userinfo` bearer in stdio mode (the LF identity provider issues it with `openid profile email` scope, which `/userinfo` accepts regardless of the token's LFX API audience).
+- The LF account tools need `-nats_url`/`LFXMCP_NATS_URL`, the address of the LFX platform message bus, which is reachable only from inside the platform. Without it the server starts and those two tools answer that the lookup is not configured.
 
 ## Available Tools
 
@@ -398,6 +399,15 @@ These tools are available only to Linux Foundation staff; they do not appear in 
 | Tool              | Description                                |
 |-------------------|--------------------------------------------|
 | `search_b2b_orgs` | Search B2B organizations by name or domain |
+
+### LF Accounts
+
+These tools are available only to signed-in Linux Foundation staff and contractor accounts; they do not appear in the tool list for other accounts.
+
+| Tool                 | Description                                                                                                                  |
+|----------------------|------------------------------------------------------------------------------------------------------------------------------|
+| `search_lf_accounts` | Find step: resolve a name or an e-mail address to LF usernames, when the username is not known                               |
+| `get_lf_account`     | Retrieve step: get one LF account by its exact LF username: display name, e-mails, linked logins and the administrator block |
 
 ### Utility
 

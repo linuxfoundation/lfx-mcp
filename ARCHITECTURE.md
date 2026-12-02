@@ -23,7 +23,7 @@ flowchart LR
 
     subgraph Upstream
         lfx_api_gw["LFX Self Service APIs<br />(pass-thru auth:<br />fine-grained authorization handled by LFX)"]
-        services["Other APIs<br />e.g. LFX Lens<br />(MCP-brokered authorization)"]
+        services["Other APIs<br />e.g. LFX Lens (HTTP),<br />LFX auth service (message bus)<br />(MCP-brokered authorization)"]
     end
 
     oauth2_cte["OAuth2 Token Exchange<br />(end-user only)"]
@@ -63,6 +63,12 @@ An additional requirement gates the staff-only tools (`query_lfx_lens`, `explore
 the caller must be staff-equivalent, either via the `lf_staff` claim (from the
 `http://lfx.dev/claims/lf_staff` custom claim) or via the machine-account marker set for M2M
 callers (see "MCP-brokered service APIs" below).
+
+The LF account tools (`get_lf_account` and `search_lf_accounts`) are staff-claim-only: on top
+of the read scope requirement the caller must be a signed-in person whose token carries the
+`lf_staff` claim. A machine account and a static API key do not get them, and neither does a
+request with no token on an HTTP server; in stdio mode, which has no token and runs for the
+person who started it, they are registered.
 
 ### End-user OAuth2 JWT
 
@@ -163,11 +169,13 @@ Partial-result warnings, such as the settings warnings of `get_project` and `get
 the recording and transcript warnings of `get_past_meeting`, describe the upstream error the same
 way after their own prefix.
 
-### MCP-brokered service APIs (per-service M2M token)
+### MCP-brokered service APIs
 
-Service APIs (LFX Lens and Member Onboarding) accept only M2M tokens — they have no per-user
-authorization layer. The MCP server acts as the authorization gateway, with different access
-control mechanisms per service:
+The brokered services (LFX Lens, Member Onboarding and the LF account lookup of the LFX auth
+service) have no per-user authorization layer of their own. The MCP server acts as the
+authorization gateway, with a different access control mechanism per service. LFX Lens and
+Member Onboarding are HTTP APIs that accept only a per-service M2M token; the account lookup
+goes over the platform message bus and sends no token:
 
 **LFX Lens** — access requires read scope (`read:all` or `manage:all`) plus staff-equivalent
 status in the caller's MCP JWT. The Lens-backed tools and their guidance are not registered for callers missing either
@@ -195,6 +203,35 @@ access-check endpoint:
    client, different `audience`). Each service token is cached and refreshed automatically.
 5. Call the service API with the per-service M2M token. The service only ever sees that M2M
    token — no user identity is forwarded.
+
+**LF account lookup** (LFX auth service, platform message bus) — access requires read scope
+(`read:all` or `manage:all`) plus the `lf_staff` claim in the caller's MCP JWT. The two account
+tools are not registered for a caller missing either, so no runtime access-check is performed.
+Unlike LFX Lens, the machine-account marker does not satisfy this gate: machine and static
+API-key callers never reach the lookup.
+
+The server asks the LFX auth service over the platform message bus (NATS request/reply), on
+two request subjects: `lfx.auth-service.user_account.read` and
+`lfx.auth-service.user_account.search`. These subjects are for trusted internal services:
+they verify no caller token, and the calling service authorizes the person. No token and no
+caller identity is sent, so the registration gate is the whole authorization. The auth service
+reads the account from the identity provider with its own credentials.
+
+The bus serves these staff-claim-only brokered lookups and nothing else. No tool that acts with
+the caller's token and no read of a platform resource goes through it. The server only sends
+requests: it does not subscribe, publish or use a stream or a key-value store, and the client
+(`internal/authsvc`) is the only package that can reach the bus. A third subject is a change
+to the server's client families and is agreed with the repository's maintainers before it is
+built. When the bus gains per-subject permissions, this client takes a user limited to its
+two request subjects and its own reply inbox.
+
+The bus is never a start-up dependency: without its address (`LFXMCP_NATS_URL`) the two tools
+answer "not configured", and with the bus or the auth service down every other tool works. The
+auth service handles one request per subject at a time and bounds the rate of the two account
+subjects, per process; no caller is asked to limit volume. The two tools are two steps, and a
+tool call makes one request and is never retried: `search_lf_accounts` (find) one account
+search, by a name, the start of a username or an e-mail address; `get_lf_account` (retrieve)
+one account read. See "The platform message bus" in `AGENTS.md`.
 
 ---
 

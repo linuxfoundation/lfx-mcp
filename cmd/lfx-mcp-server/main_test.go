@@ -141,6 +141,10 @@ var nonPeopleTools = []string{
 	// Staff-only Lens tools: registered for isStaff callers only.
 	"query_lfx_lens", "explore_lfx_semantic_layer", "query_lfx_semantic_layer",
 	"query_lfx_standard_metrics", "read_lfx_semantic_layer_guidance", "read_lfx_standard_metrics_guidance",
+	// LF account lookup: registered only for staff-claim callers
+	// (tools.IsStaffClaimCaller), who all have the full view, so the people
+	// rule has no caller to narrow it for.
+	"get_lf_account", "search_lf_accounts",
 	// Out of the rule's scope until the product decides what LFX Self Serve
 	// shows for them (README "People data"): member records, membership key
 	// contacts, org committee seats, and project settings (writers,

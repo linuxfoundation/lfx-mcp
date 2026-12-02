@@ -1,8 +1,8 @@
 // Copyright The Linux Foundation and contributors.
 // SPDX-License-Identifier: MIT
 
-// Package authsvc is the LFX MCP server's client of the LFX auth service on
-// the platform message bus (NATS request/reply). See conn.go.
+// Package authsvc is the LFX MCP server's client of the platform message bus
+// (NATS request/reply). See conn.go.
 package authsvc
 
 import (
@@ -120,14 +120,15 @@ func TestThisPackageOnlySendsRequests(t *testing.T) {
 	}
 }
 
-// TestRequestSubjectsAreExactlyTheTwo pins the package's whole surface on
-// the bus. Its source names two subjects and no other, every request is
-// built in one place, and each caller of that place passes one of the two
-// subject constants by name: a third subject fails here before it is sent.
-func TestRequestSubjectsAreExactlyTheTwo(t *testing.T) {
+// TestRequestSubjectsAreExactlyTheThree pins the package's whole surface on
+// the bus. Its source names three subjects and no other, every request is
+// built in one place, and each caller of that place passes one of the three
+// subject constants by name: a fourth subject fails here before it is sent.
+func TestRequestSubjectsAreExactlyTheThree(t *testing.T) {
 	want := map[string]string{
-		"subjectAccountRead":   `"lfx.auth-service.user_account.read"`,
-		"subjectAccountSearch": `"lfx.auth-service.user_account.search"`,
+		"subjectAccountRead":            `"lfx.auth-service.user_account.read"`,
+		"subjectAccountSearch":          `"lfx.auth-service.user_account.search"`,
+		"subjectMeetingEmailByUsername": `"lfx.lookup_v1_user_meeting_email.by_username"`,
 	}
 	fset, files := packageSource(t)
 	subjects := map[string]string{}
@@ -151,7 +152,7 @@ func TestRequestSubjectsAreExactlyTheTwo(t *testing.T) {
 						found = found || n.Value == value
 					}
 					if !found {
-						t.Errorf("%s names a subject that is not one of the two: %s", fset.Position(n.Pos()), n.Value)
+						t.Errorf("%s names a subject that is not one of the three: %s", fset.Position(n.Pos()), n.Value)
 					}
 				}
 			case *ast.CallExpr:
@@ -165,7 +166,7 @@ func TestRequestSubjectsAreExactlyTheTwo(t *testing.T) {
 				case "send":
 					sends++
 					if arg, ok := n.Args[1].(*ast.Ident); !ok || want[arg.Name] == "" {
-						t.Errorf("%s sends on something other than one of the two subject constants", fset.Position(n.Pos()))
+						t.Errorf("%s sends on something other than one of the three subject constants", fset.Position(n.Pos()))
 					}
 				}
 			}
@@ -175,8 +176,8 @@ func TestRequestSubjectsAreExactlyTheTwo(t *testing.T) {
 	if !reflect.DeepEqual(subjects, want) {
 		t.Errorf("subject constants:\n got %v\nwant %v", subjects, want)
 	}
-	if sends != 2 || messages != 1 {
-		t.Errorf("found %d calls of send and %d of NewMsg; want 2 lookups sending through the one place a request is built", sends, messages)
+	if sends != 3 || messages != 1 {
+		t.Errorf("found %d calls of send and %d of NewMsg; want 3 lookups sending through the one place a request is built", sends, messages)
 	}
 }
 

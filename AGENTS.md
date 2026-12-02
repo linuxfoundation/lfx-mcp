@@ -26,7 +26,7 @@ lfx-mcp/
 │   └── lfx-mcp-server/     # Main application entry point
 ├── internal/
 │   ├── auth/               # JWT and API-key verification
-│   ├── authsvc/            # LFX auth service client on the platform message bus (NATS)
+│   ├── authsvc/            # Platform message bus (NATS) client: LFX auth service and v1 sync helper lookups
 │   ├── lfxv2/              # LFX V2 API client
 │   ├── otel/               # OpenTelemetry instrumentation
 │   ├── serviceapi/         # Shared service API helpers
@@ -779,26 +779,28 @@ the MCP server is the authorization gate, and a 404 means not found.
 
 `internal/authsvc` is the server's one client on the LFX platform message bus
 (NATS). It asks the LFX auth service for LF accounts, for the two LF account
-tools (`internal/tools/lf_account.go`).
+tools (`internal/tools/lf_account.go`), and the v1 sync helper for the
+meeting-invite address that `get_lf_account` shows.
 
 - **What the bus is for.** The bus serves these staff-claim-only brokered
   lookups and nothing else. No tool that acts with the caller's token and no
   read of a platform resource goes through it: those go through the LFX APIs,
-  which authorize the caller. A third subject is a change to the server's
+  which authorize the caller. A fourth subject is a change to the server's
   client families and is agreed with the repository's maintainers before it
   is built. When the bus gains per-subject permissions, this client takes a
-  user limited to its two request subjects and its own reply inbox.
-- **Requests only, two subjects.** The package sends requests on
-  `lfx.auth-service.user_account.read` and
-  `lfx.auth-service.user_account.search`. It exports only `Connect`, `Close`
-  and the typed lookups (`AccountByUsername`, `SearchAccounts`) with the
-  errors they return; the connection, the generic
-  request and the subject names are unexported. Tests hold this:
+  user limited to its three request subjects and its own reply inbox.
+- **Requests only, three subjects.** The package sends requests on the auth
+  service's `lfx.auth-service.user_account.read` and
+  `lfx.auth-service.user_account.search`, and on the v1 sync helper's
+  `lfx.lookup_v1_user_meeting_email.by_username`. It exports only `Connect`,
+  `Close` and the typed lookups (`AccountByUsername`, `SearchAccounts`,
+  `MeetingInviteEmail`) with the errors they return; the connection, the
+  generic request and the subject names are unexported. Tests hold this:
   `TestOnlyThisPackageImportsTheBusLibrary` fails if any other package
   imports the NATS library, `TestThisPackageOnlySendsRequests` if the package
   subscribes, publishes or opens a stream or a key-value store, and
-  `TestRequestSubjectsAreExactlyTheTwo` if its source names a third
-  subject or sends on anything but one of the two subject constants. The
+  `TestRequestSubjectsAreExactlyTheThree` if its source names a fourth
+  subject or sends on anything but one of the three subject constants. The
   package imports the NATS client and the standard library only.
 - **The subjects and wire types are a copy.** `internal/authsvc/wire.go`
   restates the subject names, the reply strings and the wire types of
@@ -808,10 +810,14 @@ tools (`internal/tools/lf_account.go`).
   `TestWireCopy_MatchesTheOwner` holds the copy to the replies the auth
   service pins. lfx-mcp imports `pkg/api` and `pkg/constants` from the auth
   service's module, and drops the copy, once lfx-mcp's Go version reaches
-  that module's.
-- **The gate is the authorization.** The auth service's account subjects are
-  for trusted internal services: they verify no caller token, so this server
-  authorizes the person. No token is sent. The registration gate
+  that module's. The v1 sync helper's subject is restated in
+  `internal/authsvc/synchelper.go`: its owner,
+  `linuxfoundation/lfx-v1-sync-helper`, declares it unexported in a `main`
+  package (`cmd/lfx-v1-sync-helper/main.go`), so it cannot be imported.
+- **The gate is the authorization.** The auth service's account subjects and
+  the v1 sync helper's lookup are for trusted internal services: they verify
+  no caller token, so this server authorizes the person. No token is sent.
+  The registration gate
   (`tools.IsStaffClaimCaller`) is that authorization, and on an HTTP server
   with no auth servers the bus is not connected at all
   (`accountLookupWired`).
@@ -825,8 +831,10 @@ tools (`internal/tools/lf_account.go`).
   auth service replies within 10 s of starting a request). The header is the
   trace context of the call, or that of a new unsampled trace when the call
   is not traced (`otel.Traceparent`); it is the only header, so baggage and
-  every other part of the caller's request stay behind. A whole tool call
-  has a 30 s budget, which covers its one request.
+  every other part of the caller's request stay behind. The v1 sync helper
+  has one 10 s deadline for its lookup. A whole tool call has a 30 s budget,
+  which covers its requests: one, or two for an account that
+  `get_lf_account` finds.
 - **The two tools are two steps: find, then retrieve.** `search_lf_accounts`
   is the find step: LF usernames from a name, the start of a username, or an
   e-mail address or its start. It is one request to the account search, with
@@ -836,7 +844,8 @@ tools (`internal/tools/lf_account.go`).
   address belongs to the account: the description says so and points to the
   verified marks that `get_lf_account` shows. `get_lf_account` is the
   retrieve step: the account of one username (one request, the account
-  read). The descriptions name the step and the other tool, and the messages
+  read, and for an account that is found one more, the meeting-invite
+  lookup). The descriptions name the step and the other tool, and the messages
   follow: a match points to `get_lf_account` (`next_step`), and "no account"
   on a get points back to `search_lf_accounts`.
 - **The username rule is the auth service's.** `get_lf_account` refuses,
@@ -852,30 +861,54 @@ tools (`internal/tools/lf_account.go`).
   the service always sends the lists), a bus error or a time-out is a
   failure (`*authsvc.LookupError`): the tool answers with a tool error, never
   with "no account" or an empty list.
+- **The meeting-invite address is an interim.** A found account carries a
+  `meeting_invite_email` block: the e-mail address the person chose for
+  meeting invitations, which is stored in LFX v1. `get_lf_account` asks the
+  v1 sync helper for it with one request, whose payload is the LF username
+  as plain text, not JSON: the username of the auth service's reply, never
+  the caller's argument. The reply is plain text too, not the auth service's
+  envelope: an address (`set`), the empty reply (`not_set`), exactly
+  `error: user_not_found` (`no_v1_user`, `authsvc.ErrNoV1User`), or a
+  failure. A failure is any other reply that starts with `error: `, whose
+  text is never kept, a reply that cannot be an address (invalid UTF-8, over
+  320 bytes, a control character or a line break), a bus error or a
+  time-out. The account is returned whatever the lookup does: a failure, or
+  an account with no username, is the status `unavailable` with one ERROR
+  record for a failed lookup, never a tool error and never "no account".
+  Nothing is looked up for an account that was not found. The preference
+  moves to a v2 store (linuxfoundation/lfx-self-serve-ops#2128); the subject,
+  `MeetingInviteEmail`, the block and its texts are removed then.
 - **Volume.** lfx-mcp has no limiter of its own: it runs as stateless pods.
   The auth service handles one request per subject at a time and bounds the
   rate of the two account subjects, per process; no caller is asked to limit
-  volume. A tool call makes one request and is never retried.
+  volume. A tool call makes one request, or two for an account that
+  `get_lf_account` finds, and no request is ever retried.
 - **Copied, not modelled.** A found account is copied field by field from
   the auth service's reply into a fixed result type
   (`TestLFAccountResultTypes_AreFixed`). The server holds no connection or
   provider name of the identity provider; a field the service adds is not
   passed on until it is added to the result type. Fields are only ever
-  added.
+  added. The `meeting_invite_email` block is the one part of the result that
+  is not the auth service's.
 - **The use record.** Every call of either tool writes one INFO record,
   `LF account tool used`: the tool and the outcome, for a search also the
-  number of matches, the limit and `limit_reached`, and the caller, as the middleware binds it to the logger
+  number of matches, the limit and `limit_reached`, for a found account
+  whether the meeting-invite lookup failed (`meeting_email_failed`, and
+  nothing else of it), and the caller, as the middleware binds it to the logger
   of every tool call (`username`, from the token; in stdio mode there is
   none). The record has no key of its own for the caller.
   `TestLFAccountTools_UseRecordCarriesTheCaller` holds this on the real
   request path.
   No log line and no span holds a username, an e-mail, a query, a result or
-  text of the auth service; a failed lookup is logged with its subject and
-  reason only. `TestLFAccountTools_UseRecord` holds this at debug level for
-  the tools, `TestLookups_KeepIdentifiersOutOfErrorsAndLogs` for
-  `internal/authsvc`, which logs nothing, and
-  `TestLFAccountTools_RequestPathLogsAndTracesNothingLookedUp` for the whole
-  request path, the middleware and the SDK's logger included.
+  text of the auth service or of the v1 sync helper; a failed lookup is
+  logged with its subject and reason only. `TestLFAccountTools_UseRecord`
+  and `TestGetLFAccount_MeetingInviteEmail` hold this at debug level for
+  the tools, `TestLookups_KeepIdentifiersOutOfErrorsAndLogs` and
+  `TestMeetingInviteEmail_Replies` for `internal/authsvc`, which logs
+  nothing, and `TestLFAccountTools_RequestPathLogsAndTracesNothingLookedUp`
+  for the whole request path, the middleware and the SDK's logger included;
+  `TestGetLFAccount_RequestPathLogsAndTracesNoMeetingInviteEmail` holds it
+  on that path for an account that is found, against a fake of the bus.
 
 ### MCP Protocol Errors
 

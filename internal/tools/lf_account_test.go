@@ -25,13 +25,18 @@ import (
 // The texts below are pinned by value: they are what a caller reads. Each
 // description's ceiling is its measured size.
 const (
-	wantGetLFAccountDescription      = "Retrieve step: get one LF account (LFID) live by its exact LF username: the display name, every e-mail with its primary and verified marks, the linked logins (with the GitHub username) and whether an administrator blocked the account. If you have a name or an e-mail address and not the username, find it first with search_lf_accounts."
-	wantGetLFAccountDescriptionBytes = 335
+	wantGetLFAccountDescription      = "Retrieve step: get one LF account (LFID) live by its exact LF username: the display name, every e-mail with its primary and verified marks, the linked logins (with the GitHub username), whether an administrator blocked the account, and the address chosen for meeting invitations. If you have a name or an e-mail address and not the username, find it first with search_lf_accounts."
+	wantGetLFAccountDescriptionBytes = 380
 	wantGetLFAccountUsernameParam    = "The exact LF username of the account, matched including case"
 	wantLFAccountNoAccount           = "No LF account was found with this username. Usernames are matched exactly, including case. To find a username from a name or an e-mail address, use search_lf_accounts."
 	wantLFAccountFailed              = "Error: LF account lookup could not be completed. This says nothing about whether the account exists. Try again later."
 	wantLFAccountNotConfigured       = "Error: LF account lookup is not configured on this server"
 	wantLFAccountBadUsername         = "Error: username is not an LF username"
+
+	wantLFAccountMeetingEmailSetNote         = "The address the person chose for meeting invitations, as stored in LFX v1. It is not verified and need not be one of the e-mails listed above."
+	wantLFAccountMeetingEmailNotSetNote      = "No meeting-invite address is stored in LFX v1 for this person."
+	wantLFAccountMeetingEmailNoV1UserNote    = "No LFX v1 user was found for this LF username, so no meeting-invite address could be looked up."
+	wantLFAccountMeetingEmailUnavailableNote = "The meeting-invite address could not be read. This says nothing about whether one is set. Try again later."
 
 	wantSearchLFAccountsDescription      = "Find step: resolve a name or an e-mail address to LF usernames (LFID), live. Use it when you do not know the LF username. The query is a name, the start of an LF username, or an e-mail address or its start: up to 10 matches, each with the LF username and the name on the account's sign-in record. A match found by e-mail is a lead, not proof that the address belongs to the account: it can be unverified or come from a sign-in provider's profile. Then retrieve the account with get_lf_account, which shows each e-mail with its verified mark."
 	wantSearchLFAccountsDescriptionBytes = 541
@@ -51,6 +56,8 @@ const (
 var lfAccountCallerFacingTexts = []string{
 	wantGetLFAccountDescription, wantGetLFAccountUsernameParam, wantLFAccountNoAccount,
 	wantLFAccountFailed, wantLFAccountNotConfigured, wantLFAccountBadUsername,
+	wantLFAccountMeetingEmailSetNote, wantLFAccountMeetingEmailNotSetNote,
+	wantLFAccountMeetingEmailNoV1UserNote, wantLFAccountMeetingEmailUnavailableNote,
 	wantSearchLFAccountsDescription, wantSearchLFAccountsQueryParam, wantSearchLFAccountsLimitParam,
 	wantLFAccountSearchNextStep, wantLFAccountSearchEmpty, wantLFAccountSearchLimit,
 	wantLFAccountSearchFailed, wantLFAccountSearchLength,
@@ -59,20 +66,30 @@ var lfAccountCallerFacingTexts = []string{
 
 // lfAccountLookupCall is one lookup the fake received.
 type lfAccountLookupCall struct {
-	Kind  string // "username" or "search"
+	Kind  string // "username", "search" or "meeting"
 	Value string
 	Limit int // search only
 }
 
-// fakeLFAccountLookup stands in for the auth-service client. It knows the
-// accounts in byUsername and answers authsvc.ErrNoAccount for any other;
-// fail[kind+" "+value] replaces one answer with an error. It records every
-// lookup.
+// fakeLFAccountLookup stands in for the message bus client. It knows the
+// accounts in byUsername and answers authsvc.ErrNoAccount for any other; the
+// meeting-invite address of a username is the one in meetingEmails, and ""
+// (not set) for any other; fail[kind+" "+value] replaces one answer with an
+// error. It records every lookup.
 type fakeLFAccountLookup struct {
-	byUsername map[string]authsvc.UserAccount
-	matches    []authsvc.UserAccountMatch
-	fail       map[string]error
-	calls      []lfAccountLookupCall
+	byUsername    map[string]authsvc.UserAccount
+	matches       []authsvc.UserAccountMatch
+	meetingEmails map[string]string
+	fail          map[string]error
+	calls         []lfAccountLookupCall
+}
+
+func (f *fakeLFAccountLookup) MeetingInviteEmail(_ context.Context, username string) (string, error) {
+	f.calls = append(f.calls, lfAccountLookupCall{Kind: "meeting", Value: username})
+	if err, ok := f.fail["meeting "+username]; ok {
+		return "", err
+	}
+	return f.meetingEmails[username], nil
 }
 
 func (f *fakeLFAccountLookup) AccountByUsername(_ context.Context, username string) (authsvc.UserAccount, error) {
@@ -199,18 +216,22 @@ var lfAccountFailures = []struct {
 	{"an error of an unknown kind", errors.New("unexpected")},
 }
 
-// TestGetLFAccount pins the tool's outcomes (S-1 to S-4, B-9): one lookup,
-// by username, of the trimmed username; a found account copied field by
-// field; the exact answer that there is none as a result, not an error,
+// TestGetLFAccount pins the tool's outcomes (S-1 to S-4, B-9): one account
+// read, by username, of the trimmed username, and for a found account one
+// meeting-invite lookup, whose block TestGetLFAccount_MeetingInviteEmail
+// pins; a found account copied field by field; the exact answer that there
+// is none as a result, not an error,
 // with a text that points back to the search; every lookup that could not
 // be completed as a tool error, never as "no account"; and the username
 // rule, which is the auth service's and nothing more: an empty username, one
 // with a control character or one over 128 characters is refused before any
 // lookup, with a text that does not quote it, and any other is sent.
 func TestGetLFAccount(t *testing.T) {
+	// The fake has no meeting-invite address for the fixtures.
+	const meetingEmailNotSet = `"meeting_invite_email":{"status":"not_set","note":"` + wantLFAccountMeetingEmailNotSetNote + `"}`
 	const found = `{"status":"found","username":"fixture-one","name":"Fixture One","blocked":true,` +
 		`"emails":[{"email":"fixture.one@example.org","primary":true,"verified":true},{"email":"fixture.one@old.example.org","primary":false,"verified":false}],` +
-		`"logins":[{"provider":"github","handle":"fixture-one-gh"},{"provider":"google-oauth2"}]}`
+		`"logins":[{"provider":"github","handle":"fixture-one-gh"},{"provider":"google-oauth2"}],` + meetingEmailNotSet + `}`
 	type testCase struct {
 		name      string
 		username  string
@@ -220,10 +241,10 @@ func TestGetLFAccount(t *testing.T) {
 	}
 	cases := []testCase{
 		{name: "found", username: "  fixture-one ", want: lfAccountCall{json: found},
-			wantCalls: []lfAccountLookupCall{{Kind: "username", Value: "fixture-one"}}},
+			wantCalls: []lfAccountLookupCall{{Kind: "username", Value: "fixture-one"}, {Kind: "meeting", Value: "fixture-one"}}},
 		{name: "found, with no name, block mark, e-mail or login", username: "fixture-two",
-			want:      lfAccountCall{json: `{"status":"found","username":"fixture-two","emails":[],"logins":[]}`},
-			wantCalls: []lfAccountLookupCall{{Kind: "username", Value: "fixture-two"}}},
+			want:      lfAccountCall{json: `{"status":"found","username":"fixture-two","emails":[],"logins":[],` + meetingEmailNotSet + `}`},
+			wantCalls: []lfAccountLookupCall{{Kind: "username", Value: "fixture-two"}, {Kind: "meeting", Value: "fixture-two"}}},
 		{name: "no account", username: "no-such-user",
 			want:      lfAccountCall{json: `{"status":"no_account","message":"` + wantLFAccountNoAccount + `"}`},
 			wantCalls: []lfAccountLookupCall{{Kind: "username", Value: "no-such-user"}}},
@@ -433,7 +454,8 @@ func TestLFAccountResultTypes_AreFixed(t *testing.T) {
 		value any
 		want  []string
 	}{
-		{lfAccountResult{}, []string{"status", "message,omitempty", "username,omitempty", "name,omitempty", "blocked,omitempty", "emails,omitzero", "logins,omitzero"}},
+		{lfAccountResult{}, []string{"status", "message,omitempty", "username,omitempty", "name,omitempty", "blocked,omitempty", "emails,omitzero", "logins,omitzero", "meeting_invite_email,omitempty"}},
+		{lfAccountMeetingEmail{}, []string{"status", "email,omitempty", "note"}},
 		{lfAccountEmail{}, []string{"email", "primary", "verified"}},
 		{lfAccountLogin{}, []string{"provider", "handle,omitempty"}},
 		{lfAccountSearchResult{}, []string{"matches", "limit_reached", "next_step,omitempty", "warnings,omitempty"}},
@@ -528,7 +550,7 @@ func TestLFAccountTools_UseRecord(t *testing.T) {
 		wantErrors int // ERROR records
 		want       map[string]any
 	}{
-		{name: "get, found", get: "fixture-one", want: get("found")},
+		{name: "get, found", get: "fixture-one", want: map[string]any{"tool": "get_lf_account", "outcome": "found", "meeting_email_failed": false}},
 		{name: "get, no account", get: "no-such-user", want: get("no_account")},
 		{name: "get, failed", get: "failing-user", wantErrors: 1, want: get("failed")},
 		{name: "get, refused", get: "fixture\none", want: get("refused")},
@@ -624,7 +646,7 @@ func TestLFAccountTools_Listing(t *testing.T) {
 			description: wantGetLFAccountDescription, bytes: wantGetLFAccountDescriptionBytes,
 			params:     map[string]string{"username": wantGetLFAccountUsernameParam},
 			required:   []string{"username"},
-			outputKeys: []string{`"status"`, `"message"`, `"username"`, `"name"`, `"blocked"`, `"emails"`, `"primary"`, `"verified"`, `"logins"`, `"provider"`, `"handle"`},
+			outputKeys: []string{`"status"`, `"message"`, `"username"`, `"name"`, `"blocked"`, `"emails"`, `"primary"`, `"verified"`, `"logins"`, `"provider"`, `"handle"`, `"meeting_invite_email"`, `"note"`},
 			names:      "search_lf_accounts",
 		},
 		{
@@ -686,6 +708,8 @@ func TestLFAccountTexts_SayWhatTheToolsDoAndNothingElse(t *testing.T) {
 	got := []string{
 		getLFAccountDescription, lfAccountNoAccountMessage, lfAccountNotConfiguredError,
 		lfAccountFailedError, lfAccountBadUsernameError,
+		lfAccountMeetingEmailSetNote, lfAccountMeetingEmailNotSetNote,
+		lfAccountMeetingEmailNoV1UserNote, lfAccountMeetingEmailUnavailableNote,
 		searchLFAccountsDescription, lfAccountSearchNextStep, lfAccountSearchEmptyWarning,
 		lfAccountSearchLimitWarning, lfAccountSearchFailedError,
 		lfAccountSearchLengthError, lfAccountSearchLimitError, lfAccountSearchRefusedError,

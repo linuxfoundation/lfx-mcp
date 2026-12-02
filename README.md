@@ -404,10 +404,10 @@ These tools are available only to Linux Foundation staff; they do not appear in 
 
 These tools are available only to signed-in Linux Foundation staff and contractor accounts; they do not appear in the tool list for other accounts.
 
-| Tool                 | Description                                                                                                                  |
-|----------------------|------------------------------------------------------------------------------------------------------------------------------|
-| `search_lf_accounts` | Find step: resolve a name or an e-mail address to LF usernames, when the username is not known                               |
-| `get_lf_account`     | Retrieve step: get one LF account by its exact LF username: display name, e-mails, linked logins and the administrator block |
+| Tool                 | Description                                                                                                                                              |
+|----------------------|----------------------------------------------------------------------------------------------------------------------------------------------------------|
+| `search_lf_accounts` | Find step: resolve a name or an e-mail address to LF usernames, when the username is not known                                                           |
+| `get_lf_account`     | Retrieve step: get one LF account by its exact LF username: display name, e-mails, linked logins, the administrator block and the meeting-invite address |
 
 ### Utility
 

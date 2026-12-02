@@ -1,8 +1,8 @@
 // Copyright The Linux Foundation and contributors.
 // SPDX-License-Identifier: MIT
 
-// Package authsvc is the LFX MCP server's client of the LFX auth service on
-// the platform message bus (NATS request/reply). See conn.go.
+// Package authsvc is the LFX MCP server's client of the platform message bus
+// (NATS request/reply). See conn.go.
 package authsvc
 
 import (
@@ -15,7 +15,8 @@ import (
 )
 
 // requestTimeout bounds one request. The auth service replies within 10 s of
-// starting a request, so a caller's time-out must be longer than that.
+// starting a request, and the v1 sync helper has one 10 s deadline for its
+// lookup, so a caller's time-out must be longer than that.
 const requestTimeout = 12 * time.Second
 
 // ErrNoAccount is the answer "no LF account matches": the auth service
@@ -31,14 +32,15 @@ const (
 	ReasonBus         = "bus_error"       // not sent or not answered: not connected, no responder, cancelled
 	ReasonTimeout     = "timeout"         // no reply within the request's time-out or the call's budget
 	ReasonUnavailable = "unavailable"     // the auth service replied that the lookup is unavailable
-	ReasonService     = "service_error"   // the auth service replied with any other failure
+	ReasonService     = "service_error"   // the service replied with any other failure
 	ReasonMalformed   = "malformed_reply" // the reply is not what the subject documents
+	ReasonAmbiguous   = "ambiguous_user"  // the v1 sync helper replied that more than one v1 user has the username
 )
 
 // LookupError is every outcome of a lookup other than an answer. It says
 // nothing about whether an account exists. Its text holds the subject, the
 // reason and, for a bus error or a time-out, the transport's own error text;
-// it never holds the request payload or text the auth service returned.
+// it never holds the request payload or text the service returned.
 type LookupError struct {
 	Subject string
 	Reason  string
@@ -55,8 +57,8 @@ func (e *LookupError) Error() string {
 
 func (e *LookupError) Unwrap() error { return e.Err }
 
-// Client is the client of the auth service on the platform message bus.
-// Connect makes it. It logs nothing.
+// Client is the client of the auth service and of the v1 sync helper on the
+// platform message bus. Connect makes it. It logs nothing.
 type Client struct {
 	bus         bus
 	closeBus    func()

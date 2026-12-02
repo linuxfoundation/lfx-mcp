@@ -1,18 +1,19 @@
 // Copyright The Linux Foundation and contributors.
 // SPDX-License-Identifier: MIT
 
-// Package authsvc is the LFX MCP server's client of the LFX auth service on
-// the platform message bus (NATS request/reply). See conn.go.
+// Package authsvc is the LFX MCP server's client of the platform message bus
+// (NATS request/reply). See conn.go.
 //
-// This file restates the auth service's subjects, reply strings and wire
+// This file restates the auth service's two subjects, reply strings and wire
 // types. Their owner is github.com/linuxfoundation/lfx-v2-auth-service; they
 // were copied from its branch feat/user-account-lookup at commit 2296a8c.
 // The copy exists because that module declares a newer Go version than this
 // one: when lfx-mcp's Go version reaches the module's, an import of its
-// pkg/api and pkg/constants replaces this file.
+// pkg/api and pkg/constants replaces this file. The package's third subject,
+// the v1 sync helper's, is in synchelper.go.
 package authsvc
 
-// The two request subjects: UserAccountReadSubject and
+// The auth service's two request subjects: UserAccountReadSubject and
 // UserAccountSearchSubject in pkg/constants/subjects.go at 2296a8c.
 const (
 	subjectAccountRead   = "lfx.auth-service.user_account.read"

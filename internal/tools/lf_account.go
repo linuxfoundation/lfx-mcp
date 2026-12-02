@@ -11,6 +11,12 @@
 // the person, and the registration gate (IsStaffClaimCaller) is that
 // authorization. The tools are registered for a signed-in person with the
 // lf_staff claim, and in stdio mode, and for no other caller.
+//
+// get_lf_account also shows the e-mail address the person chose for meeting
+// invitations, which is stored in LFX v1: it asks the v1 sync helper for it
+// on the same bus, under the same authorization. That part is an interim: it
+// is removed when the preference has a v2 store
+// (linuxfoundation/lfx-self-serve-ops#2128).
 package tools
 
 import (
@@ -29,8 +35,9 @@ import (
 
 // Limits of the two account tools.
 const (
-	// lfAccountCallBudget bounds one call of either tool. A call makes one
-	// request, with its own 12 s time-out; nothing is retried.
+	// lfAccountCallBudget bounds one call of either tool. A search makes one
+	// request and a get at most two, the account read and the meeting-invite
+	// lookup, each with its own 12 s time-out; nothing is retried.
 	lfAccountCallBudget = 30 * time.Second
 
 	maxLFAccountUsernameRunes = 128
@@ -43,7 +50,7 @@ const (
 // Caller-facing texts of get_lf_account. They are pinned by value in
 // lf_account_test.go.
 const (
-	getLFAccountDescription = "Retrieve step: get one LF account (LFID) live by its exact LF username: the display name, every e-mail with its primary and verified marks, the linked logins (with the GitHub username) and whether an administrator blocked the account. If you have a name or an e-mail address and not the username, find it first with search_lf_accounts."
+	getLFAccountDescription = "Retrieve step: get one LF account (LFID) live by its exact LF username: the display name, every e-mail with its primary and verified marks, the linked logins (with the GitHub username), whether an administrator blocked the account, and the address chosen for meeting invitations. If you have a name or an e-mail address and not the username, find it first with search_lf_accounts."
 
 	lfAccountNoAccountMessage = "No LF account was found with this username. Usernames are matched exactly, including case. To find a username from a name or an e-mail address, use search_lf_accounts."
 
@@ -51,6 +58,12 @@ const (
 	lfAccountFailedError        = "Error: LF account lookup could not be completed. This says nothing about whether the account exists. Try again later."
 	// The refusal of a username never quotes it.
 	lfAccountBadUsernameError = "Error: username is not an LF username"
+
+	// The notes of the meeting_invite_email block, one per status.
+	lfAccountMeetingEmailSetNote         = "The address the person chose for meeting invitations, as stored in LFX v1. It is not verified and need not be one of the e-mails listed above."
+	lfAccountMeetingEmailNotSetNote      = "No meeting-invite address is stored in LFX v1 for this person."
+	lfAccountMeetingEmailNoV1UserNote    = "No LFX v1 user was found for this LF username, so no meeting-invite address could be looked up."
+	lfAccountMeetingEmailUnavailableNote = "The meeting-invite address could not be read. This says nothing about whether one is set. Try again later."
 )
 
 // Caller-facing texts of search_lf_accounts. They are pinned by value in
@@ -81,16 +94,25 @@ const (
 	lfAccountStatusNoAccount = "no_account"
 )
 
-// lfAccountLookup is what the two tools ask of the auth-service client.
+// The statuses of the meeting_invite_email block of a found account.
+const (
+	lfAccountMeetingEmailSet         = "set"
+	lfAccountMeetingEmailNotSet      = "not_set"
+	lfAccountMeetingEmailNoV1User    = "no_v1_user"
+	lfAccountMeetingEmailUnavailable = "unavailable"
+)
+
+// lfAccountLookup is what the two tools ask of the message bus client.
 // *authsvc.Client implements it; the tests pass a fake.
 type lfAccountLookup interface {
 	AccountByUsername(ctx context.Context, username string) (authsvc.UserAccount, error)
 	SearchAccounts(ctx context.Context, query string, limit int) ([]authsvc.UserAccountMatch, error)
+	MeetingInviteEmail(ctx context.Context, username string) (string, error)
 }
 
 // LFAccountConfig holds the configuration of the LF account tools.
 type LFAccountConfig struct {
-	// Client is the auth-service client on the platform message bus.
+	// Client is the server's client on the platform message bus.
 	Client *authsvc.Client
 }
 
@@ -114,9 +136,10 @@ type GetLFAccountArgs struct {
 }
 
 // lfAccountResult is the output of get_lf_account: the account, copied field
-// by field from the auth service's reply, or the answer that there is none.
-// The set of fields is fixed: a field the auth service adds is not passed on
-// until it is added here.
+// by field from the auth service's reply, with the meeting-invite address of
+// the v1 sync helper's reply, or the answer that there is none. The set of
+// fields is fixed: a field the auth service adds is not passed on until it
+// is added here.
 type lfAccountResult struct {
 	Status   string           `json:"status"`            // "found" or "no_account"
 	Message  string           `json:"message,omitempty"` // no_account only
@@ -125,6 +148,17 @@ type lfAccountResult struct {
 	Blocked  *bool            `json:"blocked,omitempty"` // absent where the account service has no such mark
 	Emails   []lfAccountEmail `json:"emails,omitzero"`   // found: never nil, may be empty
 	Logins   []lfAccountLogin `json:"logins,omitzero"`   // found: never nil, may be empty
+
+	MeetingInviteEmail *lfAccountMeetingEmail `json:"meeting_invite_email,omitempty"` // found: always present
+}
+
+// lfAccountMeetingEmail is the e-mail address a found account's person chose
+// for meeting invitations, as LFX v1 stores it, or why there is none to
+// show. Only the status "set" carries an address.
+type lfAccountMeetingEmail struct {
+	Status string `json:"status"`          // "set", "not_set", "no_v1_user" or "unavailable"
+	Email  string `json:"email,omitempty"` // set only
+	Note   string `json:"note"`
 }
 
 // lfAccountEmail is one e-mail address of a found account.
@@ -192,8 +226,9 @@ func RegisterSearchLFAccounts(server *mcp.Server) {
 }
 
 // lfAccountUse is the use record of one call of either tool: which tool and
-// how it ended, with the search's numbers. It holds no username, no query
-// and nothing the auth service returned. It has no key of its own for the
+// how it ended, with the search's numbers and, for a found account, whether
+// the meeting-invite lookup failed. It holds no username, no query, no
+// address and nothing a service returned. It has no key of its own for the
 // caller: the server's middleware binds the caller's username to the logger
 // of every tool call, and the record is written through that logger.
 type lfAccountUse struct {
@@ -216,7 +251,8 @@ func (u *lfAccountUse) log(ctx context.Context, logger *slog.Logger) {
 
 // logLFAccountFailure writes the ERROR record of a lookup that could not be
 // completed: the subject, the reason and, for a bus error, the transport's
-// own text. It never writes a username, a query or text of the auth service.
+// own text. It never writes a username, a query, an address or text of the
+// auth service or of the v1 sync helper.
 func logLFAccountFailure(ctx context.Context, logger *slog.Logger, err error) {
 	var failure *authsvc.LookupError
 	if !errors.As(err, &failure) {
@@ -231,8 +267,10 @@ func logLFAccountFailure(ctx context.Context, logger *slog.Logger, err error) {
 }
 
 // handleGetLFAccount implements get_lf_account: one account read by
-// username, never retried. A lookup that could not be completed is a tool
-// error, never the answer that there is no account.
+// username, never retried, and for a found account one meeting-invite
+// lookup. An account read that could not be completed is a tool error, never
+// the answer that there is no account. The account is returned whatever the
+// meeting-invite lookup does: its failure is a status of its block.
 func handleGetLFAccount(ctx context.Context, req *mcp.CallToolRequest, args GetLFAccountArgs) (*mcp.CallToolResult, lfAccountResult, error) {
 	logger := newToolLogger(ctx, req)
 	use := &lfAccountUse{tool: "get_lf_account", outcome: lfAccountOutcomeRefused}
@@ -256,6 +294,8 @@ func handleGetLFAccount(ctx context.Context, req *mcp.CallToolRequest, args GetL
 	case err == nil:
 		use.outcome = lfAccountStatusFound
 		out = foundLFAccount(account)
+		out.MeetingInviteEmail = lfAccountMeetingInviteEmail(ctx, logger, account.Username)
+		use.counts = []any{"meeting_email_failed", out.MeetingInviteEmail.Status == lfAccountMeetingEmailUnavailable}
 	case errors.Is(err, authsvc.ErrNoAccount):
 		use.outcome = lfAccountStatusNoAccount
 		out = lfAccountResult{Status: lfAccountStatusNoAccount, Message: lfAccountNoAccountMessage}
@@ -294,6 +334,31 @@ func foundLFAccount(account authsvc.UserAccount) lfAccountResult {
 		out.Logins = append(out.Logins, lfAccountLogin{Provider: login.Provider, Handle: login.Handle})
 	}
 	return out
+}
+
+// lfAccountMeetingInviteEmail asks the v1 sync helper for the address the
+// person chose for meeting invitations and returns the block of a found
+// account. It makes one request, never retried, inside the call's budget,
+// with the username of the auth service's reply and never the caller's
+// argument; an account with no username is not looked up. A lookup that
+// could not be completed is the status "unavailable" and one ERROR record,
+// never a tool error.
+func lfAccountMeetingInviteEmail(ctx context.Context, logger *slog.Logger, username string) *lfAccountMeetingEmail {
+	unavailable := &lfAccountMeetingEmail{Status: lfAccountMeetingEmailUnavailable, Note: lfAccountMeetingEmailUnavailableNote}
+	if username == "" {
+		return unavailable
+	}
+	email, err := lfAccounts.MeetingInviteEmail(ctx, username)
+	switch {
+	case errors.Is(err, authsvc.ErrNoV1User):
+		return &lfAccountMeetingEmail{Status: lfAccountMeetingEmailNoV1User, Note: lfAccountMeetingEmailNoV1UserNote}
+	case err != nil:
+		logLFAccountFailure(ctx, logger, err)
+		return unavailable
+	case email == "":
+		return &lfAccountMeetingEmail{Status: lfAccountMeetingEmailNotSet, Note: lfAccountMeetingEmailNotSetNote}
+	}
+	return &lfAccountMeetingEmail{Status: lfAccountMeetingEmailSet, Email: email, Note: lfAccountMeetingEmailSetNote}
 }
 
 // isLFAccountUsername reports whether username, already trimmed, can be

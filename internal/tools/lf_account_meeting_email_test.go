@@ -72,8 +72,10 @@ func lfAccountLogRecords(t *testing.T, logs string) (info, failures []map[string
 // the subject and the reason, and meeting_email_failed in the use record,
 // never a tool error and never "no account". Nothing is looked up for an
 // account that was not found, for an account read that failed, or for an
-// account with no username. No log record holds the argument, the username,
-// the address or the status.
+// account with no username; the last is a malformed account, and writes one
+// ERROR record with the reason empty_username and nothing else. The block
+// is a found account's alone: no other result has the key. No log record
+// holds the argument, the username, the address or the status.
 func TestGetLFAccount_MeetingInviteEmail(t *testing.T) {
 	const (
 		argument    = "JDoe"
@@ -121,7 +123,8 @@ func TestGetLFAccount_MeetingInviteEmail(t *testing.T) {
 		{name: "T-9 an account with no username", account: &authsvc.UserAccount{Name: "Jo Doe", Emails: meetingEmailAccount.Emails},
 			want: lfAccountCall{json: `{"status":"found","name":"Jo Doe","emails":[{"email":"jdoe@example.org","primary":true,"verified":true}],"logins":[],` +
 				`"meeting_invite_email":` + unavailable},
-			wantCalls: []lfAccountLookupCall{read}, wantUse: found(true)},
+			wantCalls: []lfAccountLookupCall{read}, wantUse: found(true),
+			wantFailure: map[string]any{"reason": "empty_username"}},
 	}
 	for _, reason := range []string{"timeout", "service_error", "ambiguous_user", "malformed_reply"} {
 		cases = append(cases, testCase{name: "T-4 unavailable: " + reason, account: &meetingEmailAccount,
@@ -162,6 +165,14 @@ func TestGetLFAccount_MeetingInviteEmail(t *testing.T) {
 
 			if got := callGetLFAccount(ctx, t, argument); got != tc.want {
 				t.Errorf("result:\n got %+v\nwant %+v", got, tc.want)
+			} else if got.json != "" {
+				var keys map[string]json.RawMessage
+				if err := json.Unmarshal([]byte(got.json), &keys); err != nil {
+					t.Fatalf("the result is not a JSON object: %s", got.json)
+				}
+				if _, has := keys["meeting_invite_email"]; has != (tc.wantUse["outcome"] == "found") {
+					t.Errorf("a found account, and no other result, has the meeting_invite_email key: %s", got.json)
+				}
 			}
 			if !reflect.DeepEqual(lookup.calls, tc.wantCalls) {
 				t.Errorf("lookups:\n got %v\nwant %v", lookup.calls, tc.wantCalls)
@@ -187,6 +198,11 @@ func TestGetLFAccount_MeetingInviteEmail(t *testing.T) {
 				}
 			}
 		})
+	}
+
+	// The zero result, which goes with every tool error, has no block either.
+	if zero, err := json.Marshal(lfAccountResult{}); err != nil || strings.Contains(string(zero), "meeting_invite_email") {
+		t.Errorf("the zero result must have no meeting_invite_email key: %s (%v)", zero, err)
 	}
 }
 

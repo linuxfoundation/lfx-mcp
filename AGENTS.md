@@ -872,9 +872,11 @@ meeting-invite address that `get_lf_account` shows.
   failure. A failure is any other reply that starts with `error: `, whose
   text is never kept, a reply that cannot be an address (invalid UTF-8, over
   320 bytes, a control character or a line break), a bus error or a
-  time-out. The account is returned whatever the lookup does: a failure, or
-  an account with no username, is the status `unavailable` with one ERROR
-  record for a failed lookup, never a tool error and never "no account".
+  time-out. The account is returned whatever the lookup does: a failure is
+  the status `unavailable` with one ERROR record, never a tool error and
+  never "no account". So is an account with no username, which the auth
+  service should never send: no request is made, and its ERROR record holds
+  the reason `empty_username` and nothing else.
   Nothing is looked up for an account that was not found. The preference
   moves to a v2 store (linuxfoundation/lfx-self-serve-ops#2128); the subject,
   `MeetingInviteEmail`, the block and its texts are removed then.

@@ -15,6 +15,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 
@@ -448,13 +449,14 @@ func TestLFAccountTools_NotConfigured(t *testing.T) {
 // (B-10, B-20): a field the auth service adds is not passed on until it is
 // added here and to this test; fields are only ever added. The search's
 // match has no field called name: the auth service's name is carried as
-// record_name.
+// record_name. The meeting-invite block is a plain struct, left out when it
+// is zero, and not a pointer: a pointer is published as a nullable object.
 func TestLFAccountResultTypes_AreFixed(t *testing.T) {
 	for _, tc := range []struct {
 		value any
 		want  []string
 	}{
-		{lfAccountResult{}, []string{"status", "message,omitempty", "username,omitempty", "name,omitempty", "blocked,omitempty", "emails,omitzero", "logins,omitzero", "meeting_invite_email,omitempty"}},
+		{lfAccountResult{}, []string{"status", "message,omitempty", "username,omitempty", "name,omitempty", "blocked,omitempty", "emails,omitzero", "logins,omitzero", "meeting_invite_email,omitzero"}},
 		{lfAccountMeetingEmail{}, []string{"status", "email,omitempty", "note"}},
 		{lfAccountEmail{}, []string{"email", "primary", "verified"}},
 		{lfAccountLogin{}, []string{"provider", "handle,omitempty"}},
@@ -469,6 +471,10 @@ func TestLFAccountResultTypes_AreFixed(t *testing.T) {
 		if !reflect.DeepEqual(got, tc.want) {
 			t.Errorf("%s JSON fields:\n got %v\nwant %v", typ.Name(), got, tc.want)
 		}
+	}
+	block, ok := reflect.TypeOf(lfAccountResult{}).FieldByName("MeetingInviteEmail")
+	if !ok || block.Type != reflect.TypeOf(lfAccountMeetingEmail{}) {
+		t.Errorf("lfAccountResult.MeetingInviteEmail must be a plain lfAccountMeetingEmail, got %v", block.Type)
 	}
 }
 
@@ -628,7 +634,9 @@ func TestLFAccountTools_UseRecord(t *testing.T) {
 // both tools: the name, the read-only hint, the title, the description and
 // the parameter texts by value, each description at its measured size, the
 // required parameters, an output schema, and that the two descriptions name
-// their step and each other.
+// their step and each other. The meeting-invite block of get_lf_account is
+// published as an object, not a nullable one, and is not required: only a
+// found account has it.
 func TestLFAccountTools_Listing(t *testing.T) {
 	for _, tc := range []struct {
 		tool        *mcp.Tool
@@ -639,7 +647,8 @@ func TestLFAccountTools_Listing(t *testing.T) {
 		params      map[string]string
 		required    []string
 		outputKeys  []string
-		names       string // the other tool
+		objects     []string // output-schema entries that are an object only, and not required
+		names       string   // the other tool
 	}{
 		{
 			tool: listRegisteredTool(t, "get_lf_account", RegisterGetLFAccount), title: "Get LF Account", step: "Retrieve step:",
@@ -647,6 +656,7 @@ func TestLFAccountTools_Listing(t *testing.T) {
 			params:     map[string]string{"username": wantGetLFAccountUsernameParam},
 			required:   []string{"username"},
 			outputKeys: []string{`"status"`, `"message"`, `"username"`, `"name"`, `"blocked"`, `"emails"`, `"primary"`, `"verified"`, `"logins"`, `"provider"`, `"handle"`, `"meeting_invite_email"`, `"note"`},
+			objects:    []string{"meeting_invite_email"},
 			names:      "search_lf_accounts",
 		},
 		{
@@ -693,6 +703,23 @@ func TestLFAccountTools_Listing(t *testing.T) {
 		}
 		if name == "search_lf_accounts" && strings.Contains(string(rawOut), `"name"`) {
 			t.Errorf("search_lf_accounts must publish no field called name: %s", rawOut)
+		}
+		var output struct {
+			Properties map[string]struct {
+				Type json.RawMessage `json:"type"`
+			} `json:"properties"`
+			Required []string `json:"required"`
+		}
+		if err := json.Unmarshal(rawOut, &output); err != nil {
+			t.Fatalf("parse output schema: %v", err)
+		}
+		for _, key := range tc.objects {
+			if got := string(output.Properties[key].Type); got != `"object"` {
+				t.Errorf("%s: the output schema's %s must be of type object only, got %s", name, key, got)
+			}
+			if slices.Contains(output.Required, key) {
+				t.Errorf("%s: the output schema must not require %s: %v", name, key, output.Required)
+			}
 		}
 	}
 }

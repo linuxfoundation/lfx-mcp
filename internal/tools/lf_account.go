@@ -102,6 +102,16 @@ const (
 	lfAccountMeetingEmailUnavailable = "unavailable"
 )
 
+// The texts of the ERROR record of a lookup that could not be completed.
+const (
+	lfAccountLookupFailedMessage = "LF account lookup failed"
+	// lfAccountEmptyUsernameReason is the reason for a found account that
+	// has no username: the auth service sent a malformed account, and there
+	// is nothing to ask the v1 sync helper with. The other reasons are
+	// internal/authsvc's.
+	lfAccountEmptyUsernameReason = "empty_username"
+)
+
 // lfAccountLookup is what the two tools ask of the message bus client.
 // *authsvc.Client implements it; the tests pass a fake.
 type lfAccountLookup interface {
@@ -149,7 +159,9 @@ type lfAccountResult struct {
 	Emails   []lfAccountEmail `json:"emails,omitzero"`   // found: never nil, may be empty
 	Logins   []lfAccountLogin `json:"logins,omitzero"`   // found: never nil, may be empty
 
-	MeetingInviteEmail *lfAccountMeetingEmail `json:"meeting_invite_email,omitempty"` // found: always present
+	// A plain type and not a pointer, so that the published output schema
+	// says an object and not a nullable one; the zero value is left out.
+	MeetingInviteEmail lfAccountMeetingEmail `json:"meeting_invite_email,omitzero"` // found: always present
 }
 
 // lfAccountMeetingEmail is the e-mail address a found account's person chose
@@ -256,14 +268,14 @@ func (u *lfAccountUse) log(ctx context.Context, logger *slog.Logger) {
 func logLFAccountFailure(ctx context.Context, logger *slog.Logger, err error) {
 	var failure *authsvc.LookupError
 	if !errors.As(err, &failure) {
-		logger.ErrorContext(ctx, "LF account lookup failed", "reason", "unknown")
+		logger.ErrorContext(ctx, lfAccountLookupFailedMessage, "reason", "unknown")
 		return
 	}
 	attrs := []any{"subject", failure.Subject, "reason", failure.Reason}
 	if failure.Err != nil {
 		attrs = append(attrs, "error", failure.Err.Error())
 	}
-	logger.ErrorContext(ctx, "LF account lookup failed", attrs...)
+	logger.ErrorContext(ctx, lfAccountLookupFailedMessage, attrs...)
 }
 
 // handleGetLFAccount implements get_lf_account: one account read by
@@ -340,25 +352,28 @@ func foundLFAccount(account authsvc.UserAccount) lfAccountResult {
 // person chose for meeting invitations and returns the block of a found
 // account. It makes one request, never retried, inside the call's budget,
 // with the username of the auth service's reply and never the caller's
-// argument; an account with no username is not looked up. A lookup that
-// could not be completed is the status "unavailable" and one ERROR record,
-// never a tool error.
-func lfAccountMeetingInviteEmail(ctx context.Context, logger *slog.Logger, username string) *lfAccountMeetingEmail {
-	unavailable := &lfAccountMeetingEmail{Status: lfAccountMeetingEmailUnavailable, Note: lfAccountMeetingEmailUnavailableNote}
+// argument. A lookup that could not be completed is the status
+// "unavailable" and one ERROR record, never a tool error. So is an account
+// with no username, which the auth service should never send: no request is
+// made, and its ERROR record holds the reason empty_username and nothing
+// else.
+func lfAccountMeetingInviteEmail(ctx context.Context, logger *slog.Logger, username string) lfAccountMeetingEmail {
+	unavailable := lfAccountMeetingEmail{Status: lfAccountMeetingEmailUnavailable, Note: lfAccountMeetingEmailUnavailableNote}
 	if username == "" {
+		logger.ErrorContext(ctx, lfAccountLookupFailedMessage, "reason", lfAccountEmptyUsernameReason)
 		return unavailable
 	}
 	email, err := lfAccounts.MeetingInviteEmail(ctx, username)
 	switch {
 	case errors.Is(err, authsvc.ErrNoV1User):
-		return &lfAccountMeetingEmail{Status: lfAccountMeetingEmailNoV1User, Note: lfAccountMeetingEmailNoV1UserNote}
+		return lfAccountMeetingEmail{Status: lfAccountMeetingEmailNoV1User, Note: lfAccountMeetingEmailNoV1UserNote}
 	case err != nil:
 		logLFAccountFailure(ctx, logger, err)
 		return unavailable
 	case email == "":
-		return &lfAccountMeetingEmail{Status: lfAccountMeetingEmailNotSet, Note: lfAccountMeetingEmailNotSetNote}
+		return lfAccountMeetingEmail{Status: lfAccountMeetingEmailNotSet, Note: lfAccountMeetingEmailNotSetNote}
 	}
-	return &lfAccountMeetingEmail{Status: lfAccountMeetingEmailSet, Email: email, Note: lfAccountMeetingEmailSetNote}
+	return lfAccountMeetingEmail{Status: lfAccountMeetingEmailSet, Email: email, Note: lfAccountMeetingEmailSetNote}
 }
 
 // isLFAccountUsername reports whether username, already trimmed, can be

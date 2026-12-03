@@ -172,7 +172,7 @@ way after their own prefix.
 ### MCP-brokered service APIs
 
 The brokered services (LFX Lens, Member Onboarding and the LF account lookup of the LFX auth
-service) have no per-user authorization layer of their own. The MCP server acts as the
+service and the v1 sync helper) have no per-user authorization layer of their own. The MCP server acts as the
 authorization gateway, with a different access control mechanism per service. LFX Lens and
 Member Onboarding are HTTP APIs that accept only a per-service M2M token; the account lookup
 goes over the platform message bus and sends no token:
@@ -204,34 +204,44 @@ access-check endpoint:
 5. Call the service API with the per-service M2M token. The service only ever sees that M2M
    token — no user identity is forwarded.
 
-**LF account lookup** (LFX auth service, platform message bus) — access requires read scope
-(`read:all` or `manage:all`) plus the `lf_staff` claim in the caller's MCP JWT. The two account
+**LF account lookup** (LFX auth service and v1 sync helper, platform message bus) — access
+requires read scope (`read:all` or `manage:all`) plus the `lf_staff` claim in the caller's MCP JWT. The two account
 tools are not registered for a caller missing either, so no runtime access-check is performed.
 Unlike LFX Lens, the machine-account marker does not satisfy this gate: machine and static
 API-key callers never reach the lookup.
 
-The server asks the LFX auth service over the platform message bus (NATS request/reply), on
-two request subjects: `lfx.auth-service.user_account.read` and
-`lfx.auth-service.user_account.search`. These subjects are for trusted internal services:
-they verify no caller token, and the calling service authorizes the person. No token and no
-caller identity is sent, so the registration gate is the whole authorization. The auth service
-reads the account from the identity provider with its own credentials.
+The server sends requests over the platform message bus (NATS request/reply), on three
+request subjects. Two are the LFX auth service's: `lfx.auth-service.user_account.read` and
+`lfx.auth-service.user_account.search`. The third is the v1 sync helper's,
+`lfx.lookup_v1_user_meeting_email.by_username`, which `get_lf_account` uses for the address a
+person chose for meeting invitations. All three are for trusted internal services: none
+verifies a caller token, and the calling service authorizes the person. No token and no caller
+identity is sent, so the registration gate is the whole authorization. The auth service reads
+the account from the identity provider with its own credentials; the v1 sync helper answers
+with the address stored in LFX v1.
+
+The third subject is an interim, until the meeting-invite preference has a v2 store
+(linuxfoundation/lfx-self-serve-ops#2128). What is removed then: the subject,
+`MeetingInviteEmail` in `internal/authsvc`, and the `meeting_invite_email` block of
+`get_lf_account` with its texts.
 
 The bus serves these staff-claim-only brokered lookups and nothing else. No tool that acts with
 the caller's token and no read of a platform resource goes through it. The server only sends
 requests: it does not subscribe, publish or use a stream or a key-value store, and the client
-(`internal/authsvc`) is the only package that can reach the bus. A third subject is a change
+(`internal/authsvc`) is the only package that can reach the bus. A fourth subject is a change
 to the server's client families and is agreed with the repository's maintainers before it is
 built. When the bus gains per-subject permissions, this client takes a user limited to its
-two request subjects and its own reply inbox.
+three request subjects and its own reply inbox.
 
 The bus is never a start-up dependency: without its address (`LFXMCP_NATS_URL`) the two tools
 answer "not configured", and with the bus or the auth service down every other tool works. The
 auth service handles one request per subject at a time and bounds the rate of the two account
-subjects, per process; no caller is asked to limit volume. The two tools are two steps, and a
-tool call makes one request and is never retried: `search_lf_accounts` (find) one account
-search, by a name, the start of a username or an e-mail address; `get_lf_account` (retrieve)
-one account read. See "The platform message bus" in `AGENTS.md`.
+subjects, per process; no caller is asked to limit volume. The two tools are two steps, and no
+request is ever retried: `search_lf_accounts` (find) makes one account search, by a name, the
+start of a username or an e-mail address; `get_lf_account` (retrieve) makes one account read
+and, for an account that is found, one meeting-invite lookup. The account is returned whatever
+that lookup does: its failure is a status in the result, never a tool error. See "The platform
+message bus" in `AGENTS.md`.
 
 ---
 

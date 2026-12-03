@@ -270,7 +270,7 @@ func TestLFAccountTools_UseRecordCarriesTheCaller(t *testing.T) {
 			}
 		}
 	}
-	useRecords := func(t *testing.T, logs *bytes.Buffer) []map[string]any {
+	useRecords := func(t *testing.T, logs *lockedLog) []map[string]any {
 		t.Helper()
 		var records []map[string]any
 		for _, line := range strings.Split(strings.TrimSpace(logs.String()), "\n") {
@@ -287,9 +287,11 @@ func TestLFAccountTools_UseRecordCarriesTheCaller(t *testing.T) {
 		}
 		return records
 	}
-	captureLogs := func(t *testing.T) *bytes.Buffer {
+	// The log sink is locked: the server's connection goroutine writes its
+	// last record while the test reads the use records.
+	captureLogs := func(t *testing.T) *lockedLog {
 		t.Helper()
-		logs := &bytes.Buffer{}
+		logs := &lockedLog{}
 		prev := logger
 		logger = slog.New(slog.NewJSONHandler(logs, nil))
 		t.Cleanup(func() { logger = prev })

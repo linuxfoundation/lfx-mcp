@@ -1,16 +1,17 @@
 // Copyright The Linux Foundation and contributors.
 // SPDX-License-Identifier: MIT
 
-// Package authsvc is the LFX MCP server's client of the LFX auth service on
-// the platform message bus (NATS request/reply).
+// Package authsvc is the LFX MCP server's client of the platform message bus
+// (NATS request/reply), for the LFX auth service's two subjects and the v1
+// sync helper's one.
 //
 // It serves the staff-claim-only brokered account lookups and nothing else:
 // no tool that acts with the caller's token and no read of a platform
-// resource goes through the bus. The package only sends requests, on two
+// resource goes through the bus. The package only sends requests, on three
 // subjects, and exports only Connect, Close and the typed lookups with their
 // result and error types. The connection, the generic request and the
 // subject names stay inside it, so no other package of this server can reach
-// the bus. A third subject is agreed with the repository's maintainers
+// the bus. A fourth subject is agreed with the repository's maintainers
 // before it is built (ARCHITECTURE.md). It imports the NATS client and the
 // standard library only.
 package authsvc

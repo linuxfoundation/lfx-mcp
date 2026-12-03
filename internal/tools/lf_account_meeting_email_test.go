@@ -219,7 +219,7 @@ func TestGetLFAccount_MeetingInviteEmailTexts(t *testing.T) {
 		{"not_set", lfAccountMeetingEmailNotSetNote, "No meeting-invite address is stored in LFX v1 for this person."},
 		{"no_v1_user", lfAccountMeetingEmailNoV1UserNote, "No LFX v1 user was found for this LF username, so no meeting-invite address could be looked up."},
 		{"unavailable", lfAccountMeetingEmailUnavailableNote, "The meeting-invite address could not be read. This says nothing about whether one is set. Try again later."},
-		{"description", getLFAccountDescription, "Retrieve step: get one LF account (LFID) live by its exact LF username: the display name, every e-mail with its primary and verified marks, the linked logins (with the GitHub username), whether an administrator blocked the account, and the address chosen for meeting invitations. If you have a name or an e-mail address and not the username, find it first with search_lf_accounts."},
+		{"description", getLFAccountDescription, "Retrieve step: get one LF account (LFID) live by its exact LF username: the display name, every e-mail with its primary and verified marks, the linked logins (with the GitHub username), the organization, job title and country from the person's profile (self-entered, not verified), whether an administrator blocked the account, whether sign-in is blocked after failed attempts (from at least one address; absent when not known), and the address chosen for meeting invitations. If you have a name or an e-mail address and not the username, find it first with search_lf_accounts."},
 	} {
 		if tc.got != tc.want {
 			t.Errorf("%s:\n got %q\nwant %q", tc.name, tc.got, tc.want)

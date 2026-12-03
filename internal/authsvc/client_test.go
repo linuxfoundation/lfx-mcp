@@ -10,7 +10,10 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io/fs"
 	"log/slog"
+	"os"
+	"path/filepath"
 	"reflect"
 	"strings"
 	"sync"
@@ -22,9 +25,14 @@ import (
 
 // The owner's replies, byte for byte: the account read's reply and the
 // search's reply as lfx-v2-auth-service pins them (pkg/api/user_account_test.go
-// at 2296a8c). The copy in wire.go is held to them, not only to itself.
+// at v0.5.26). The copy in wire.go is held to them, not only to itself.
+// The account read's reply also holds, in the owner's order, the three
+// profile fields of linuxfoundation/lfx-v2-auth-service#128 and the
+// sign_in_blocked of linuxfoundation/lfx-v2-auth-service#129, which that
+// release does not have yet.
 const (
-	ownerAccountReply = `{"success":true,"data":{"username":"jdoe","name":"Jo Doe","blocked":false,` +
+	ownerAccountReply = `{"success":true,"data":{"username":"jdoe","name":"Jo Doe",` +
+		`"organization":"Example Corp","job_title":"Engineer","country":"Spain","blocked":false,"sign_in_blocked":true,` +
 		`"emails":[{"email":"jdoe@example.test","primary":true,"verified":true},{"email":"j.doe@example.test","primary":false,"verified":false}],` +
 		`"logins":[{"provider":"github","handle":"jdoe-gh"}]}}`
 	ownerSearchReply = `{"success":true,"users":[{"username":"jdoe","name":"Jo Doe"},{"username":"jroe"}]}`
@@ -33,11 +41,15 @@ const (
 )
 
 func ownerAccount() UserAccount {
-	blocked := false
+	blocked, signInBlocked := false, true
 	return UserAccount{
-		Username: "jdoe",
-		Name:     "Jo Doe",
-		Blocked:  &blocked,
+		Username:      "jdoe",
+		Name:          "Jo Doe",
+		Organization:  "Example Corp",
+		JobTitle:      "Engineer",
+		Country:       "Spain",
+		Blocked:       &blocked,
+		SignInBlocked: &signInBlocked,
 		Emails: []UserAccountEmail{
 			{Email: "jdoe@example.test", Primary: true, Verified: true},
 			{Email: "j.doe@example.test", Primary: false, Verified: false},
@@ -105,7 +117,10 @@ func fail(err error) func() ([]byte, error) {
 // TestWireCopy_MatchesTheOwner pins the restated subjects and wire types to
 // the auth service's: the two subject names, the JSON of each request, and
 // every field of the owner's two replies arriving in the copy. A field
-// renamed upstream fails here instead of showing as an empty field.
+// renamed upstream fails here instead of showing as an empty field. The
+// account read's reply holds the three profile fields and sign_in_blocked
+// (M-1): the decoded account holds the four values and, encoded again, is
+// the pinned reply byte for byte, so the fields are in the owner's order.
 func TestWireCopy_MatchesTheOwner(t *testing.T) {
 	bus := knownAccountBus(nil)
 	client := &Client{bus: bus}
@@ -249,6 +264,95 @@ func TestAccountRead_DropsWhatTheWireTypeDoesNotHave(t *testing.T) {
 	const want = `{"username":"jdoe","emails":[{"email":"jdoe@example.test","primary":true,"verified":true}],"logins":[{"provider":"github","handle":"jdoe-gh"}]}`
 	if string(raw) != want {
 		t.Errorf("account:\n got %s\nwant %s", raw, want)
+	}
+}
+
+// TestAccountRead_AbsentIsNotFalse pins M-2: the three profile fields and
+// sign_in_blocked are each in the account only when the reply has them. A
+// reply with none of the four gives three empty strings and no
+// sign_in_blocked at all; a reply that says false gives false. The service
+// leaves sign_in_blocked out when it does not know, so a missing field is
+// never read as false, and the account encodes back as it came.
+func TestAccountRead_AbsentIsNotFalse(t *testing.T) {
+	for _, tc := range []struct {
+		name      string
+		data      string
+		wantKnown bool // sign_in_blocked is present, and false
+	}{
+		{name: "none of the four", data: `{"username":"jdoe","emails":[],"logins":[]}`},
+		{name: "sign_in_blocked false", data: `{"username":"jdoe","sign_in_blocked":false,"emails":[],"logins":[]}`, wantKnown: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			bus := knownAccountBus(map[string]func() ([]byte, error){
+				subjectAccountRead: reply(`{"success":true,"data":` + tc.data + `}`),
+			})
+			got, err := (&Client{bus: bus}).AccountByUsername(context.Background(), "jdoe")
+			if err != nil {
+				t.Fatalf("unexpected error: %v", err)
+			}
+			if got.Organization != "" || got.JobTitle != "" || got.Country != "" {
+				t.Errorf("want no profile field, got %q, %q and %q", got.Organization, got.JobTitle, got.Country)
+			}
+			switch {
+			case !tc.wantKnown && got.SignInBlocked != nil:
+				t.Errorf("a reply with no sign_in_blocked must leave it nil, got %v", *got.SignInBlocked)
+			case tc.wantKnown && got.SignInBlocked == nil:
+				t.Error("a reply with sign_in_blocked false must not leave it nil")
+			case tc.wantKnown && *got.SignInBlocked:
+				t.Error("a reply with sign_in_blocked false must give false")
+			}
+			raw, err := json.Marshal(got)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if string(raw) != tc.data {
+				t.Errorf("account, re-encoded:\n got %s\nwant %s", raw, tc.data)
+			}
+		})
+	}
+}
+
+// TestWireCopy_NamesWhereItWasCopiedFrom pins M-10: the restated names and
+// types say which release of the auth service they were copied from, and
+// the fields that are not released yet say which pull request. No source
+// file under internal/ still names the commit the copy was first made from.
+func TestWireCopy_NamesWhereItWasCopiedFrom(t *testing.T) {
+	wire, err := os.ReadFile("wire.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, source := range []string{
+		"v0.5.26",
+		"linuxfoundation/lfx-v2-auth-service#128",
+		"linuxfoundation/lfx-v2-auth-service#129",
+	} {
+		if !strings.Contains(string(wire), source) {
+			t.Errorf("wire.go must name %s", source)
+		}
+	}
+
+	// The commit is written in two parts, so that this file does not name it.
+	const firstCopy = "2296" + "a8c"
+	checked := 0
+	err = filepath.WalkDir("..", func(path string, d fs.DirEntry, walkErr error) error {
+		if walkErr != nil || d.IsDir() {
+			return walkErr
+		}
+		text, readErr := os.ReadFile(path)
+		if readErr != nil {
+			return readErr
+		}
+		checked++
+		if bytes.Contains(text, []byte(firstCopy)) {
+			t.Errorf("%s still names the commit %s", path, firstCopy)
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if checked < 10 {
+		t.Fatalf("read only %d files under internal/", checked)
 	}
 }
 

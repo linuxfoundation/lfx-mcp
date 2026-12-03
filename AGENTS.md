@@ -805,8 +805,11 @@ meeting-invite address that `get_lf_account` shows.
 - **The subjects and wire types are a copy.** `internal/authsvc/wire.go`
   restates the subject names, the reply strings and the wire types of
   `linuxfoundation/lfx-v2-auth-service` (`pkg/constants/subjects.go`,
-  `pkg/api/user_account.go`), each with the commit or tag it was copied from,
-  because that module declares a newer Go version than this one.
+  `pkg/api/user_account.go`), each with the release it was copied from,
+  because that module declares a newer Go version than this one. The
+  account's `organization`, `job_title`, `country` and `sign_in_blocked` are
+  not in a release yet: they are restated from the pull requests that add
+  them, which the type's comment names until a release does.
   `TestWireCopy_MatchesTheOwner` holds the copy to the replies the auth
   service pins. lfx-mcp imports `pkg/api` and `pkg/constants` from the auth
   service's module, and drops the copy, once lfx-mcp's Go version reaches

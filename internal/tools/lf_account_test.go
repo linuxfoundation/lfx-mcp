@@ -26,8 +26,8 @@ import (
 // The texts below are pinned by value: they are what a caller reads. Each
 // description's ceiling is its measured size.
 const (
-	wantGetLFAccountDescription      = "Retrieve step: get one LF account (LFID) live by its exact LF username: the display name, every e-mail with its primary and verified marks, the linked logins (with the GitHub username), whether an administrator blocked the account, and the address chosen for meeting invitations. If you have a name or an e-mail address and not the username, find it first with search_lf_accounts."
-	wantGetLFAccountDescriptionBytes = 380
+	wantGetLFAccountDescription      = "Retrieve step: get one LF account (LFID) live by its exact LF username: the display name, every e-mail with its primary and verified marks, the linked logins (with the GitHub username), the organization, job title and country from the person's profile (self-entered, not verified), whether an administrator blocked the account, whether sign-in is blocked after failed attempts (from at least one address; absent when not known), and the address chosen for meeting invitations. If you have a name or an e-mail address and not the username, find it first with search_lf_accounts."
+	wantGetLFAccountDescriptionBytes = 577
 	wantGetLFAccountUsernameParam    = "The exact LF username of the account, matched including case"
 	wantLFAccountNoAccount           = "No LF account was found with this username. Usernames are matched exactly, including case. To find a username from a name or an e-mail address, use search_lf_accounts."
 	wantLFAccountFailed              = "Error: LF account lookup could not be completed. This says nothing about whether the account exists. Try again later."
@@ -451,12 +451,15 @@ func TestLFAccountTools_NotConfigured(t *testing.T) {
 // match has no field called name: the auth service's name is carried as
 // record_name. The meeting-invite block is a plain struct, left out when it
 // is zero, and not a pointer: a pointer is published as a nullable object.
+// The three profile fields are plain strings, left out when they are empty,
+// and the sign-in block is, like the administrator block, a pointer, so
+// that a block that is not known is left out and false is not (M-8).
 func TestLFAccountResultTypes_AreFixed(t *testing.T) {
 	for _, tc := range []struct {
 		value any
 		want  []string
 	}{
-		{lfAccountResult{}, []string{"status", "message,omitempty", "username,omitempty", "name,omitempty", "blocked,omitempty", "emails,omitzero", "logins,omitzero", "meeting_invite_email,omitzero"}},
+		{lfAccountResult{}, []string{"status", "message,omitempty", "username,omitempty", "name,omitempty", "organization,omitempty", "job_title,omitempty", "country,omitempty", "blocked,omitempty", "sign_in_blocked,omitempty", "emails,omitzero", "logins,omitzero", "meeting_invite_email,omitzero"}},
 		{lfAccountMeetingEmail{}, []string{"status", "email,omitempty", "note"}},
 		{lfAccountEmail{}, []string{"email", "primary", "verified"}},
 		{lfAccountLogin{}, []string{"provider", "handle,omitempty"}},
@@ -475,6 +478,15 @@ func TestLFAccountResultTypes_AreFixed(t *testing.T) {
 	block, ok := reflect.TypeOf(lfAccountResult{}).FieldByName("MeetingInviteEmail")
 	if !ok || block.Type != reflect.TypeOf(lfAccountMeetingEmail{}) {
 		t.Errorf("lfAccountResult.MeetingInviteEmail must be a plain lfAccountMeetingEmail, got %v", block.Type)
+	}
+	for _, name := range []string{"Organization", "JobTitle", "Country"} {
+		if field, ok := reflect.TypeOf(lfAccountResult{}).FieldByName(name); !ok || field.Type.Kind() != reflect.String {
+			t.Errorf("lfAccountResult.%s must be a string, got %v", name, field.Type)
+		}
+	}
+	blocked, _ := reflect.TypeOf(lfAccountResult{}).FieldByName("Blocked")
+	if signIn, ok := reflect.TypeOf(lfAccountResult{}).FieldByName("SignInBlocked"); !ok || signIn.Type != blocked.Type || signIn.Type != reflect.TypeOf((*bool)(nil)) {
+		t.Errorf("lfAccountResult.SignInBlocked must be a *bool, as Blocked is, got %v", signIn.Type)
 	}
 }
 
@@ -530,11 +542,14 @@ const lfAccountUseMessage = "LF account tool used"
 // line at debug level, the failures included, holds a username, an e-mail, a
 // query, a result or text of the auth service. The record has no key of its
 // own for the caller: it carries the caller as the middleware binds it to
-// the call's logger, which the server's request-path test holds.
+// the call's logger, which the server's request-path test holds. A found
+// account with the three profile fields and the sign-in block writes the
+// record of any found account: none of the four adds a key or a value (M-9).
 func TestLFAccountTools_UseRecord(t *testing.T) {
 	newLookup := func() *fakeLFAccountLookup {
 		lookup := newFakeLFAccountLookup()
 		lookup.matches = []authsvc.UserAccountMatch{{Username: "fixture-one", Name: "Fixture One"}, {Username: "fixture-two"}}
+		lookup.byUsername["jdoe"] = profileAccount
 		lookup.fail["username failing-user"] = &authsvc.LookupError{Subject: "test.user_account.read", Reason: authsvc.ReasonMalformed}
 		lookup.fail["search down@example.org"] = &authsvc.LookupError{Subject: "test.user_account.search", Reason: authsvc.ReasonBus, Err: errors.New("nats: no responders available for request")}
 		lookup.fail["search broken query"] = &authsvc.LookupError{Subject: "test.user_account.search", Reason: authsvc.ReasonUnavailable}
@@ -557,6 +572,8 @@ func TestLFAccountTools_UseRecord(t *testing.T) {
 		want       map[string]any
 	}{
 		{name: "get, found", get: "fixture-one", want: map[string]any{"tool": "get_lf_account", "outcome": "found", "meeting_email_failed": false}},
+		// M-9: the profile fields and the sign-in block add no key.
+		{name: "get, found, with the profile fields and the sign-in block", get: "jdoe", want: map[string]any{"tool": "get_lf_account", "outcome": "found", "meeting_email_failed": false}},
 		{name: "get, no account", get: "no-such-user", want: get("no_account")},
 		{name: "get, failed", get: "failing-user", wantErrors: 1, want: get("failed")},
 		{name: "get, refused", get: "fixture\none", want: get("refused")},
@@ -620,6 +637,7 @@ func TestLFAccountTools_UseRecord(t *testing.T) {
 				for _, data := range []string{
 					"fixture", "Fixture One", "no-such-user", "failing-user", "down@",
 					"example.org", "broken query", "li na", "google",
+					"jdoe", "Jo Doe", "Example Corp", "Engineer", "Spain",
 				} {
 					if strings.Contains(text, data) {
 						t.Errorf("%q must not appear in a log record or an error:\n%s", data, text)
@@ -636,7 +654,9 @@ func TestLFAccountTools_UseRecord(t *testing.T) {
 // required parameters, an output schema, and that the two descriptions name
 // their step and each other. The meeting-invite block of get_lf_account is
 // published as an object, not a nullable one, and is not required: only a
-// found account has it.
+// found account has it. The three profile fields of get_lf_account are
+// published as strings and the sign-in block with the very schema of the
+// administrator block; none of the four is required (M-8).
 func TestLFAccountTools_Listing(t *testing.T) {
 	for _, tc := range []struct {
 		tool        *mcp.Tool
@@ -647,16 +667,20 @@ func TestLFAccountTools_Listing(t *testing.T) {
 		params      map[string]string
 		required    []string
 		outputKeys  []string
-		objects     []string // output-schema entries that are an object only, and not required
-		names       string   // the other tool
+		objects     []string    // output-schema entries that are an object only, and not required
+		stringKeys  []string    // output-schema entries that are a string only, and not required
+		sameSchema  [][2]string // output-schema entries with the schema of another entry, and not required
+		names       string      // the other tool
 	}{
 		{
 			tool: listRegisteredTool(t, "get_lf_account", RegisterGetLFAccount), title: "Get LF Account", step: "Retrieve step:",
 			description: wantGetLFAccountDescription, bytes: wantGetLFAccountDescriptionBytes,
 			params:     map[string]string{"username": wantGetLFAccountUsernameParam},
 			required:   []string{"username"},
-			outputKeys: []string{`"status"`, `"message"`, `"username"`, `"name"`, `"blocked"`, `"emails"`, `"primary"`, `"verified"`, `"logins"`, `"provider"`, `"handle"`, `"meeting_invite_email"`, `"note"`},
+			outputKeys: []string{`"status"`, `"message"`, `"username"`, `"name"`, `"organization"`, `"job_title"`, `"country"`, `"blocked"`, `"sign_in_blocked"`, `"emails"`, `"primary"`, `"verified"`, `"logins"`, `"provider"`, `"handle"`, `"meeting_invite_email"`, `"note"`},
 			objects:    []string{"meeting_invite_email"},
+			stringKeys: []string{"organization", "job_title", "country"},
+			sameSchema: [][2]string{{"sign_in_blocked", "blocked"}},
 			names:      "search_lf_accounts",
 		},
 		{
@@ -719,6 +743,29 @@ func TestLFAccountTools_Listing(t *testing.T) {
 			}
 			if slices.Contains(output.Required, key) {
 				t.Errorf("%s: the output schema must not require %s: %v", name, key, output.Required)
+			}
+		}
+		for _, key := range tc.stringKeys {
+			if got := string(output.Properties[key].Type); got != `"string"` {
+				t.Errorf("%s: the output schema's %s must be of type string only, got %s", name, key, got)
+			}
+			if slices.Contains(output.Required, key) {
+				t.Errorf("%s: the output schema must not require %s: %v", name, key, output.Required)
+			}
+		}
+		var schemas struct {
+			Properties map[string]json.RawMessage `json:"properties"`
+		}
+		if err := json.Unmarshal(rawOut, &schemas); err != nil {
+			t.Fatalf("parse output schema: %v", err)
+		}
+		for _, pair := range tc.sameSchema {
+			key, other := pair[0], pair[1]
+			if got, want := string(schemas.Properties[key]), string(schemas.Properties[other]); got == "" || got != want {
+				t.Errorf("%s: the output schema's %s must have the schema of %s:\n got %s\nwant %s", name, key, other, got, want)
+			}
+			if slices.Contains(output.Required, key) || slices.Contains(output.Required, other) {
+				t.Errorf("%s: the output schema must require neither %s nor %s: %v", name, key, other, output.Required)
 			}
 		}
 	}

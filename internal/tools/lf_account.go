@@ -50,7 +50,7 @@ const (
 // Caller-facing texts of get_lf_account. They are pinned by value in
 // lf_account_test.go.
 const (
-	getLFAccountDescription = "Retrieve step: get one LF account (LFID) live by its exact LF username: the display name, every e-mail with its primary and verified marks, the linked logins (with the GitHub username), whether an administrator blocked the account, and the address chosen for meeting invitations. If you have a name or an e-mail address and not the username, find it first with search_lf_accounts."
+	getLFAccountDescription = "Retrieve step: get one LF account (LFID) live by its exact LF username: the display name, every e-mail with its primary and verified marks, the linked logins (with the GitHub username), the organization, job title and country from the person's profile (self-entered, not verified), whether an administrator blocked the account, whether sign-in is blocked after failed attempts (from at least one address; absent when not known), and the address chosen for meeting invitations. If you have a name or an e-mail address and not the username, find it first with search_lf_accounts."
 
 	lfAccountNoAccountMessage = "No LF account was found with this username. Usernames are matched exactly, including case. To find a username from a name or an e-mail address, use search_lf_accounts."
 
@@ -151,13 +151,17 @@ type GetLFAccountArgs struct {
 // fields is fixed: a field the auth service adds is not passed on until it
 // is added here.
 type lfAccountResult struct {
-	Status   string           `json:"status"`            // "found" or "no_account"
-	Message  string           `json:"message,omitempty"` // no_account only
-	Username string           `json:"username,omitempty"`
-	Name     string           `json:"name,omitempty"`
-	Blocked  *bool            `json:"blocked,omitempty"` // absent where the account service has no such mark
-	Emails   []lfAccountEmail `json:"emails,omitzero"`   // found: never nil, may be empty
-	Logins   []lfAccountLogin `json:"logins,omitzero"`   // found: never nil, may be empty
+	Status        string           `json:"status"`            // "found" or "no_account"
+	Message       string           `json:"message,omitempty"` // no_account only
+	Username      string           `json:"username,omitempty"`
+	Name          string           `json:"name,omitempty"`
+	Organization  string           `json:"organization,omitempty"`
+	JobTitle      string           `json:"job_title,omitempty"`
+	Country       string           `json:"country,omitempty"`
+	Blocked       *bool            `json:"blocked,omitempty"`         // absent where the account service has no such mark
+	SignInBlocked *bool            `json:"sign_in_blocked,omitempty"` // absent when the account service does not know it; absent is not false
+	Emails        []lfAccountEmail `json:"emails,omitzero"`           // found: never nil, may be empty
+	Logins        []lfAccountLogin `json:"logins,omitzero"`           // found: never nil, may be empty
 
 	// A plain type and not a pointer, so that the published output schema
 	// says an object and not a nullable one; the zero value is left out.
@@ -329,15 +333,20 @@ func handleGetLFAccount(ctx context.Context, req *mcp.CallToolRequest, args GetL
 }
 
 // foundLFAccount copies the account the auth service returned, field by
-// field. The lists are the service's own, in its order.
+// field and unchanged: the service shapes the values, so nothing is trimmed
+// or mapped here. The lists are the service's own, in its order.
 func foundLFAccount(account authsvc.UserAccount) lfAccountResult {
 	out := lfAccountResult{
-		Status:   lfAccountStatusFound,
-		Username: account.Username,
-		Name:     account.Name,
-		Blocked:  account.Blocked,
-		Emails:   make([]lfAccountEmail, 0, len(account.Emails)),
-		Logins:   make([]lfAccountLogin, 0, len(account.Logins)),
+		Status:        lfAccountStatusFound,
+		Username:      account.Username,
+		Name:          account.Name,
+		Organization:  account.Organization,
+		JobTitle:      account.JobTitle,
+		Country:       account.Country,
+		Blocked:       account.Blocked,
+		SignInBlocked: account.SignInBlocked,
+		Emails:        make([]lfAccountEmail, 0, len(account.Emails)),
+		Logins:        make([]lfAccountLogin, 0, len(account.Logins)),
 	}
 	for _, email := range account.Emails {
 		out.Emails = append(out.Emails, lfAccountEmail{Email: email.Email, Primary: email.Primary, Verified: email.Verified})

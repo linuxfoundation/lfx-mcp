@@ -13,6 +13,7 @@ import (
 	"log/slog"
 	"net"
 	"reflect"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -166,16 +167,31 @@ func (l *lockedLog) String() string {
 // lookup answers with an address (T-1) or fails (T-4), the account is
 // returned, and neither the username nor the address reaches a log line or
 // a span: not from the handler, the bus client, the middleware or the SDK's
-// own logger.
+// own logger. The same holds for the organization, the job title and the
+// country of the account (M-7): the result carries the three, and no log
+// line and no span does.
 func TestGetLFAccount_RequestPathLogsAndTracesNoMeetingInviteEmail(t *testing.T) {
 	const (
 		username = "jdoe-t7"
 		address  = "person-t7@example.org"
 
+		organization = "Example Corp-m7"
+		jobTitle     = "Engineer-m7"
+		country      = "Spain-m7"
+
 		accountSubject = "lfx.auth-service.user_account.read"
 		meetingSubject = "lfx.lookup_v1_user_meeting_email.by_username"
-		accountReply   = `{"success":true,"data":{"username":"` + username + `","emails":[],"logins":[]}}`
+		accountReply   = `{"success":true,"data":{"username":"` + username + `",` +
+			`"organization":"` + organization + `","job_title":"` + jobTitle + `","country":"` + country + `",` +
+			`"sign_in_blocked":true,"emails":[],"logins":[]}}`
 	)
+	// What every found account of this test carries, whatever the
+	// meeting-invite lookup does.
+	profile := []string{
+		`"organization": "` + organization + `"`, `"job_title": "` + jobTitle + `"`, `"country": "` + country + `"`,
+		`"sign_in_blocked": true`,
+	}
+	hiddenValues := []string{username, address, "example.org", organization, jobTitle, country}
 
 	logs := &lockedLog{}
 	prevLogger := logger
@@ -250,7 +266,7 @@ func TestGetLFAccount_RequestPathLogsAndTracesNoMeetingInviteEmail(t *testing.T)
 				t.Fatalf("want the account, got %+v", res)
 			}
 			text := res.Content[0].(*mcp.TextContent).Text
-			for _, want := range tc.wantInResult {
+			for _, want := range slices.Concat(tc.wantInResult, profile) {
 				if !strings.Contains(text, want) {
 					t.Errorf("the result must hold %s:\n%s", want, text)
 				}
@@ -283,7 +299,7 @@ func TestGetLFAccount_RequestPathLogsAndTracesNoMeetingInviteEmail(t *testing.T)
 		})
 	}
 
-	for _, hidden := range []string{username, address, "example.org"} {
+	for _, hidden := range hiddenValues {
 		if strings.Contains(logs.String(), hidden) {
 			t.Errorf("%q reached the log:\n%s", hidden, logs.String())
 		}
@@ -303,7 +319,7 @@ func TestGetLFAccount_RequestPathLogsAndTracesNoMeetingInviteEmail(t *testing.T)
 				text += " " + string(attr.Key) + "=" + attr.Value.String()
 			}
 		}
-		for _, hidden := range []string{username, address, "example.org"} {
+		for _, hidden := range hiddenValues {
 			if strings.Contains(text, hidden) {
 				t.Errorf("%q reached a span: %s", hidden, text)
 			}

@@ -807,9 +807,10 @@ meeting-invite address that `get_lf_account` shows.
   `linuxfoundation/lfx-v2-auth-service` (`pkg/constants/subjects.go`,
   `pkg/api/user_account.go`), each with the release it was copied from,
   because that module declares a newer Go version than this one. The
-  account's `organization`, `job_title`, `country` and `sign_in_blocked` are
-  not in a release yet: they are restated from the pull requests that add
-  them, which the type's comment names until a release does.
+  account's `organization`, `job_title` and `country` are restated at the
+  auth service's release `v0.6.0`. `sign_in_blocked` is not in a release
+  yet: it is restated from the pull request that adds it, which the type's
+  comment names until a release does.
   `TestWireCopy_MatchesTheOwner` holds the copy to the replies the auth
   service pins. lfx-mcp imports `pkg/api` and `pkg/constants` from the auth
   service's module, and drops the copy, once lfx-mcp's Go version reaches

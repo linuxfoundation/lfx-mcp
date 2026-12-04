@@ -48,9 +48,9 @@ type accountReadResponse struct {
 // UserAccount is one LF account as the account read returns it: UserAccount
 // in pkg/api/user_account.go, with its fields in the owner's order. Username,
 // Name, Blocked, Emails and Logins are restated at v0.5.26. Organization,
-// JobTitle and Country are restated from
-// linuxfoundation/lfx-v2-auth-service#128 and SignInBlocked from
-// linuxfoundation/lfx-v2-auth-service#129: neither is released yet, and each
+// JobTitle and Country are restated at v0.6.0
+// (linuxfoundation/lfx-v2-auth-service#128). SignInBlocked is restated from
+// linuxfoundation/lfx-v2-auth-service#129, which no release holds yet, and
 // is to be named here by its release when it exists.
 //
 // Organization, JobTitle and Country are the account's profile values as the

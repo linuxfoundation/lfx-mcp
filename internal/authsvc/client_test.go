@@ -27,9 +27,9 @@ import (
 // search's reply as lfx-v2-auth-service pins them (pkg/api/user_account_test.go
 // at v0.5.26). The copy in wire.go is held to them, not only to itself.
 // The account read's reply also holds, in the owner's order, the three
-// profile fields of linuxfoundation/lfx-v2-auth-service#128 and the
-// sign_in_blocked of linuxfoundation/lfx-v2-auth-service#129, which that
-// release does not have yet.
+// profile fields of v0.6.0 (linuxfoundation/lfx-v2-auth-service#128) and the
+// sign_in_blocked of linuxfoundation/lfx-v2-auth-service#129, which no
+// release holds yet.
 const (
 	ownerAccountReply = `{"success":true,"data":{"username":"jdoe","name":"Jo Doe",` +
 		`"organization":"Example Corp","job_title":"Engineer","country":"Spain","blocked":false,"sign_in_blocked":true,` +
@@ -314,7 +314,7 @@ func TestAccountRead_AbsentIsNotFalse(t *testing.T) {
 
 // TestWireCopy_NamesWhereItWasCopiedFrom pins M-10: the restated names and
 // types say which release of the auth service they were copied from, and
-// the fields that are not released yet say which pull request. No source
+// a field that is not released yet says which pull request. No source
 // file under internal/ still names the commit the copy was first made from.
 func TestWireCopy_NamesWhereItWasCopiedFrom(t *testing.T) {
 	wire, err := os.ReadFile("wire.go")
@@ -323,6 +323,7 @@ func TestWireCopy_NamesWhereItWasCopiedFrom(t *testing.T) {
 	}
 	for _, source := range []string{
 		"v0.5.26",
+		"v0.6.0",
 		"linuxfoundation/lfx-v2-auth-service#128",
 		"linuxfoundation/lfx-v2-auth-service#129",
 	} {

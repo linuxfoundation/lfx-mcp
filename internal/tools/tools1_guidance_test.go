@@ -19,9 +19,10 @@ func TestTools1GuidanceRoutesDirectoryProjectCounts(t *testing.T) {
 	if !found {
 		t.Fatal("guidance is missing its protocol section after routing")
 	}
-	const want = "How many projects a foundation or parent has: this layer's pcc_project_count counts the authoritative project directory, and it is THE count for projects — never project_count: a second count on another model, with another date; search_projects and count_lfx_resources count only projects onboarded into LFX v2 and can be lower — use the tools to resolve names and slugs, the layer for the number. Projects NEW in a period: filter project__project_start_date (the formation date), never metric_time — see \"New projects in a period\" below."
+	const want = "How many projects a foundation or parent has: this layer's pcc_project_count counts the authoritative project directory, and it is THE count for projects — never project_count: a second count on another model; search_projects and count_lfx_resources count only projects onboarded into LFX v2 and can be lower — use the tools to resolve names and slugs, the layer for the number. Unless the question names another status, count Active projects that are not internal (project__project_status = 'Active' AND project__is_internal_project = false) and say so. One foundation's projects: filter project__foundation_slug AND leave out the foundation's own row with project__slug <> that slug — a filter, never a subtraction from the result. Projects NEW in a period: filter project__project_start_date (the formation date) — see \"New projects in a period\" below."
 	if !strings.Contains(strings.Join(strings.Fields(routing), " "), want) {
-		t.Error("routing must distinguish directory project counts from onboarded v2 project lookups")
+		t.Error("routing must distinguish directory project counts from onboarded v2 project lookups, " +
+			"default to Active projects that are not internal, and leave a foundation's own row out of its count by a filter")
 	}
 }
 
@@ -155,41 +156,69 @@ func newProjectsSection(t *testing.T) string {
 }
 
 // TestSemanticLayerGuidanceNewProjectsDateField pins the "New projects in a
-// period" section: the question is counted by the formation date
-// (project__project_start_date), never by metric_time, which on
-// pcc_project_count is the directory creation date and answers "added to the
+// period" section: the question is counted by the project start date (the
+// formation date), on new_project_count, which has Active status and
+// not-internal built in, or on pcc_project_count with those two filters.
+// Both calls name the field (project__project_start_date) itself, so they
+// are right whichever date a count's metric_time carries. The section says
+// what the start date is, never to use the day the
+// directory record was created (project__created_date) for these questions,
+// what that date is, and the one question it answers: "added to the
 // directory". Two sessions that picked the date themselves returned two
-// different counts for one question. The section sits before the recipes,
-// with the other rules on windows, and the routing bullet points at it.
+// different counts for one question. Active and not internal is the default
+// status. The section sits before the recipes, with the other rules on
+// windows, and the routing bullet points at it.
 func TestSemanticLayerGuidanceNewProjectsDateField(t *testing.T) {
 	section := newProjectsSection(t)
-	// The call, whole and literal, on the formation date.
-	const call = "  metrics=pcc_project_count\n" +
-		"  where={{ Dimension('project__project_status') }} = 'Active' AND {{ Dimension('project__is_internal_project') }} = false AND {{ TimeDimension('project__project_start_date','DAY') }} >= '<start>' AND {{ TimeDimension('project__project_start_date','DAY') }} <= '<end>'\n"
-	if !strings.Contains(section, call) {
-		t.Error("the section must carry the whole call on project__project_start_date, with both bounds")
+	// The two calls, whole and literal, on the formation date: the count with
+	// the filters built in, then the directory's count with the two filters.
+	const window = "{{ TimeDimension('project__project_start_date','DAY') }} >= '<start>' AND {{ TimeDimension('project__project_start_date','DAY') }} <= '<end>'\n"
+	const builtIn = "  metrics=new_project_count\n" +
+		"  where=" + window
+	const filtered = "  metrics=pcc_project_count\n" +
+		"  where={{ Dimension('project__project_status') }} = 'Active' AND {{ Dimension('project__is_internal_project') }} = false AND " + window
+	first, second := strings.Index(section, builtIn), strings.Index(section, filtered)
+	if first < 0 {
+		t.Error("the section must carry the whole call on new_project_count, windowed on project__project_start_date with both bounds")
+	}
+	if second < 0 {
+		t.Error("the section must carry the whole call on pcc_project_count, with the two filters and both bounds on project__project_start_date")
+	}
+	if first >= 0 && second >= 0 && first > second {
+		t.Error("the section must name new_project_count before the pcc_project_count form")
 	}
 	text := strings.Join(strings.Fields(section), " ")
 	for _, want := range []string{
 		// which date, and what it is
-		"filter the FORMATION DATE, project__project_start_date (the project's start date in the directory: the day it became officially associated with the Linux Foundation or the respective entity), on pcc_project_count:",
-		// the dates it must not use, and what they answer
-		`NEVER metric_time or project__created_date: on this count they are the day the directory record was created and answer "projects added to the directory", a different figure.`,
+		"count by the project START DATE, project__project_start_date — the formation date: the day the project became officially associated with the Linux Foundation or the respective entity, not the day the project itself began.",
+		// which count, and its equivalent
+		"Use new_project_count, which has Active status and not-internal built in:",
+		"or pcc_project_count with the two filters, the same figure:",
+		// the date it must not use, and what that date is
+		"NEVER project__created_date for these questions: it is the day the directory RECORD was created, often before the project joined, or long after for projects entered late, and it gives a different figure.",
+		// the one use of that date
+		"Use it only when the person asks when projects were ADDED TO THE DIRECTORY, or about projects still in formation, most of which have no formation date.",
+		// the default status
+		"Active and not internal is the default: for another status use pcc_project_count with that status, only when the question names it.",
 		// which count
 		"NEVER project_count.",
 		"For a trend group by project__project_start_date__month.",
 		// the scope and what the figure means
 		"SCOPE: the whole Linux Foundation, no project or foundation filter.",
-		"It counts every level of the hierarchy, with status as of today, so the figure for a closed period can still move;",
+		"It counts every level of the hierarchy, the foundations themselves included, with status as of today, so the figure for a closed period can still move;",
 		"a project with no formation date is in no period.",
-		"Say in the answer that the figure counts by formation date: the layer holds no status-change date.",
+		"State the window and the status, and say that the figure counts by formation date: the layer holds no status-change date.",
 	} {
 		if !strings.Contains(text, want) {
 			t.Errorf("the new-projects section is missing %q", want)
 		}
 	}
-	if strings.Contains(section, "TimeDimension('metric_time'") {
-		t.Error("the new-projects section must not show a window on metric_time")
+	// The window is on the named field: no window on metric_time, and none on
+	// the record's creation date.
+	for _, other := range []string{"TimeDimension('metric_time'", "TimeDimension('project__created_date'"} {
+		if strings.Contains(section, other) {
+			t.Errorf("the new-projects section must show its window on project__project_start_date only, but carries %s", other)
+		}
 	}
 	// It sits with the rules on windows, before the recipes.
 	windows := strings.Index(semanticLayerGuidance, "\n## Windows\n")
@@ -200,19 +229,21 @@ func TestSemanticLayerGuidanceNewProjectsDateField(t *testing.T) {
 	}
 	// The worked example carries the same call with dates.
 	const example = "New projects that became active in a year (New projects in a period):\n" +
-		"  metrics=pcc_project_count\n" +
-		"  where={{ Dimension('project__project_status') }} = 'Active' AND {{ Dimension('project__is_internal_project') }} = false AND {{ TimeDimension('project__project_start_date','DAY') }} >= '2026-01-01' AND {{ TimeDimension('project__project_start_date','DAY') }} <= '2026-12-31'\n"
+		"  metrics=new_project_count\n" +
+		"  where={{ TimeDimension('project__project_start_date','DAY') }} >= '2026-01-01' AND {{ TimeDimension('project__project_start_date','DAY') }} <= '2026-12-31'\n"
 	if !strings.Contains(semanticLayerGuidance, example) {
-		t.Error("the worked example for new projects must carry the whole call on project__project_start_date")
+		t.Error("the worked example for new projects must carry the whole call on new_project_count, windowed on project__project_start_date")
 	}
 }
 
 // TestGuidanceNamesOnlyTheDirectoryProjectCount pins which count answers
-// project questions: pcc_project_count. The semantic layer also carries a
-// second count, project_count, on another model with another date; the
+// project questions: pcc_project_count, and new_project_count, which is that
+// count with Active status and not-internal built in. The semantic layer
+// also carries another count, project_count, on another model; the
 // semantic-layer guidance names it only to say never to use it, and no other
 // guidance surface names it at all. The new-projects section offers no
-// project or foundation scope.
+// project or foundation scope: a foundation's count, with the foundation's
+// own row left out, is the routing bullet's.
 func TestGuidanceNamesOnlyTheDirectoryProjectCount(t *testing.T) {
 	bare := regexp.MustCompile(`(^|[^A-Za-z_])project_count([^A-Za-z_]|$)`)
 	for name, text := range map[string]string{
@@ -224,7 +255,7 @@ func TestGuidanceNamesOnlyTheDirectoryProjectCount(t *testing.T) {
 		}
 	}
 	text := strings.Join(strings.Fields(semanticLayerGuidance), " ")
-	const routing = "this layer's pcc_project_count counts the authoritative project directory, and it is THE count for projects — never project_count: a second count on another model, with another date;"
+	const routing = "this layer's pcc_project_count counts the authoritative project directory, and it is THE count for projects — never project_count: a second count on another model;"
 	if !strings.Contains(text, routing) {
 		t.Errorf("semantic layer guidance must say which project count to use: missing %q", routing)
 	}

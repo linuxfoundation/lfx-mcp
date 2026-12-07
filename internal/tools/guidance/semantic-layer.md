@@ -21,7 +21,7 @@ Dimension qualified_names are entity__field, prefix per metric — copy from exp
   training and health figures, and people rankings (top contributors, top
   maintainers) are standard metrics, not lens questions.
 - Committee/board/ambassador rosters: committee tools. Ranking organisations by seats: count each candidate organisation with count_lfx_resources (type=committee_member, tags_all organization_id:<SFID>, plus committee_category:Board for board seats) — seats visible to you in LFX v2. An open LF-wide ranking over every organisation is query_lfx_lens as the last resort, labelled generated SQL over the warehouse copy of the v1 committee records, active seats only (end date empty or in the future), LF staff and unaffiliated seats set aside and said; that copy differs from the LFX v2 committee service, so say which one was read and never combine or reconcile the two. Meeting lists and one meeting's details: meeting tools. Counts of meetings and participants with the caller's visibility: count_lfx_resources and search_past_meeting_participants (recipe 12). Meeting TOTALS over a period (occurrences, scheduled minutes, unique attendees, attendances) are in this layer (recipe 12). "Who represents ORG at FOUNDATION" has two true answers: the membership's contact of record (get_membership_key_contacts — key-contact roles such as Representative/Voting Contact, Authorized Signatory or Billing Contact; status Active or Inactive) and who holds the seat (get_org_committee_seats or search_committee_members — roster rows with voting_status Voting Rep, Alternate Voting Rep, Observer, Emeritus or None). They are different records and can name different people: return both, labelled, never one for the other; the seats that represent the organization are Board seats and Voting Rep or Alternate Voting Rep seats on any committee, member-class rosters filed under category Other included, never Board alone; a contact carries an updated date; a seat row carries a role or voting term date only where one is recorded (search_committee_members, get_committee_member; 0001-01-01 means none; get_org_committee_seats rows carry no date), and its created/updated stamps date the LFX v2 record, not the seat — cite a term date as recorded, never a stamp, never "current" or "member since". Without the organisation grant, get_org_committee_seats refuses and returns no contacts either: a refusal is the gate, never 'no seats'; read the contacts through search_members → get_membership_key_contacts and the seats through search_committee_members or count_lfx_resources, both "visible to you", and say an empty side is what you can see, not an absence.
-- How many projects a foundation or parent has: this layer's pcc_project_count counts the authoritative project directory, and it is THE count for projects — never project_count: a second count on another model, with another date; search_projects and count_lfx_resources count only projects onboarded into LFX v2 and can be lower — use the tools to resolve names and slugs, the layer for the number. Projects NEW in a period: filter project__project_start_date (the formation date), never metric_time — recipe 18.
+- How many projects a foundation or parent has: this layer's pcc_project_count counts the authoritative project directory, and it is THE count for projects — never project_count: a second count on another model, with another date; search_projects and count_lfx_resources count only projects onboarded into LFX v2 and can be lower — use the tools to resolve names and slugs, the layer for the number. Projects NEW in a period: filter project__project_start_date (the formation date), never metric_time — see "New projects in a period" below.
 - Where this layer and the standard metrics read differently (both are
   right; say which one you used): dates are UTC calendar days on the
   standard metrics and the session clock on ad hoc windows here, so a window
@@ -129,8 +129,26 @@ metric_time <= 'D' AND asset_id__end_date >= 'D' (end_date is never NULL;
 open-ended terms carry a far-future placeholder); never churn_date, which
 is derived from a different end column and undercounts. Today's actives
 are current_membership_count; new members = new_membership_count by install date.
-New projects in a period are NOT a metric_time window: filter
-project__project_start_date, the formation date (recipe 18).
+
+## New projects in a period
+
+"New projects this year", "projects that became active in a year", "projects
+launched", "projects that joined": filter the FORMATION DATE,
+project__project_start_date (the project's start date in the directory: the
+day it became officially associated with the Linux Foundation or the
+respective entity), on pcc_project_count:
+
+  metrics=pcc_project_count
+  where={{ Dimension('project__project_status') }} = 'Active' AND {{ Dimension('project__is_internal_project') }} = false AND {{ TimeDimension('project__project_start_date','DAY') }} >= '<start>' AND {{ TimeDimension('project__project_start_date','DAY') }} <= '<end>'
+
+NEVER metric_time or project__created_date: on this count they are the day
+the directory record was created and answer "projects added to the
+directory", a different figure. NEVER project_count. For a trend group by
+project__project_start_date__month. SCOPE: the whole Linux Foundation, no
+project or foundation filter. It counts every level of the hierarchy, with
+status as of today, so the figure for a closed period can still move; a
+project with no formation date is in no period. Say in the answer that the
+figure counts by formation date: the layer holds no status-change date.
 
 ## Value discovery
 
@@ -494,33 +512,6 @@ how that figure is read, in the reader's words: no metric, dimension or
 column names, keys, SQL or tool names unless asked how it was made. Grain,
 vocabulary and timezone notes stay in context.
 
-18. NEW PROJECTS IN A PERIOD ("new projects this year", "projects that became
-active in a year", "projects launched", "projects that joined"). THE DATE FIELD
-IS project__project_start_date, the project's start date in the directory. It
-is the formation date: the day the project became officially associated with
-the Linux Foundation or the respective entity. NOT metric_time and NOT
-project__created_date: on pcc_project_count both of those are the day the
-directory record was created, which can be long before the formation date, and
-they answer a different question ("projects added to the directory") with a
-different figure. THE CALL: pcc_project_count where
-{{ Dimension('project__project_status') }} = 'Active' AND
-{{ Dimension('project__is_internal_project') }} = false AND
-{{ TimeDimension('project__project_start_date','DAY') }} >= '<start>' AND
-{{ TimeDimension('project__project_start_date','DAY') }} <= '<end>' — both
-bounds, the upper one too for a year to date. THE COUNT IS pcc_project_count,
-never project_count. No metric_time anywhere in this call: not in where, not
-in group_by. For a trend group by project__project_start_date__month (or
-__quarter, __year). Use metric_time on pcc_project_count only when the
-question is when a project was added to the directory. Say in the answer that
-the figure counts by formation date. SCOPE: the whole Linux Foundation — put
-no project or foundation filter in this call. WHAT IT COUNTS: every level of
-the hierarchy, a foundation and its sub-projects alike; status as of today,
-not as of the period, so a past period leaves out projects archived since and
-the figure for a closed period can still move; a project with no formation
-date is in no period. The layer holds no date on which a status changed:
-"became active in a period" is read by the formation date, and the answer
-says so.
-
 ## Worked examples (verified live)
 
 Top CNCF member orgs by dues:
@@ -560,7 +551,7 @@ Org share of PyTorch code activity (recipe 2):
   order_by=-code_contribution_activities limit=50
   where={{ Dimension('activity_project_id__project_spine_slug') }} = 'pytorch' AND {{ Dimension('activity_project_id__is_org_contribution') }} = true
 
-New projects that became active in a year (recipe 18):
+New projects that became active in a year (New projects in a period):
   metrics=pcc_project_count
   where={{ Dimension('project__project_status') }} = 'Active' AND {{ Dimension('project__is_internal_project') }} = false AND {{ TimeDimension('project__project_start_date','DAY') }} >= '2026-01-01' AND {{ TimeDimension('project__project_start_date','DAY') }} <= '2026-12-31'
 

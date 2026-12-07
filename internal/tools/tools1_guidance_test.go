@@ -19,7 +19,7 @@ func TestTools1GuidanceRoutesDirectoryProjectCounts(t *testing.T) {
 	if !found {
 		t.Fatal("guidance is missing its protocol section after routing")
 	}
-	const want = "How many projects a foundation or parent has: this layer's pcc_project_count counts the authoritative project directory, and it is THE count for projects — never project_count: a second count on another model, with another date; search_projects and count_lfx_resources count only projects onboarded into LFX v2 and can be lower — use the tools to resolve names and slugs, the layer for the number. Projects NEW in a period: filter project__project_start_date (the formation date), never metric_time — recipe 18."
+	const want = "How many projects a foundation or parent has: this layer's pcc_project_count counts the authoritative project directory, and it is THE count for projects — never project_count: a second count on another model, with another date; search_projects and count_lfx_resources count only projects onboarded into LFX v2 and can be lower — use the tools to resolve names and slugs, the layer for the number. Projects NEW in a period: filter project__project_start_date (the formation date), never metric_time — see \"New projects in a period\" below."
 	if !strings.Contains(strings.Join(strings.Fields(routing), " "), want) {
 		t.Error("routing must distinguish directory project counts from onboarded v2 project lookups")
 	}
@@ -139,75 +139,80 @@ func TestGuidanceMeetingAccountCoverage(t *testing.T) {
 	}
 }
 
-// TestSemanticLayerGuidanceNewProjectsDateField pins recipe 18: "new
-// projects in a period" is counted by the formation date
+// newProjectsSection returns the guidance's "New projects in a period"
+// section, from its heading to the next one.
+func newProjectsSection(t *testing.T) string {
+	t.Helper()
+	_, section, found := strings.Cut(semanticLayerGuidance, "## New projects in a period\n")
+	if !found {
+		t.Fatal(`guidance is missing its "New projects in a period" section`)
+	}
+	section, _, found = strings.Cut(section, "\n## ")
+	if !found {
+		t.Fatal(`guidance has no section after "New projects in a period"`)
+	}
+	return section
+}
+
+// TestSemanticLayerGuidanceNewProjectsDateField pins the "New projects in a
+// period" section: the question is counted by the formation date
 // (project__project_start_date), never by metric_time, which on
 // pcc_project_count is the directory creation date and answers "added to the
 // directory". Two sessions that picked the date themselves returned two
-// different counts for one question; the recipe, the routing bullet, the
-// Windows section and the worked example each name the field.
+// different counts for one question. The section sits before the recipes,
+// with the other rules on windows, and the routing bullet points at it.
 func TestSemanticLayerGuidanceNewProjectsDateField(t *testing.T) {
-	text := strings.Join(strings.Fields(semanticLayerGuidance), " ")
+	section := newProjectsSection(t)
+	// The call, whole and literal, on the formation date.
+	const call = "  metrics=pcc_project_count\n" +
+		"  where={{ Dimension('project__project_status') }} = 'Active' AND {{ Dimension('project__is_internal_project') }} = false AND {{ TimeDimension('project__project_start_date','DAY') }} >= '<start>' AND {{ TimeDimension('project__project_start_date','DAY') }} <= '<end>'\n"
+	if !strings.Contains(section, call) {
+		t.Error("the section must carry the whole call on project__project_start_date, with both bounds")
+	}
+	text := strings.Join(strings.Fields(section), " ")
 	for _, want := range []string{
-		// the routing bullet, the Windows section and the recipe name the field
-		"Projects NEW in a period: filter project__project_start_date (the formation date), never metric_time — recipe 18.",
-		"New projects in a period are NOT a metric_time window: filter project__project_start_date, the formation date (recipe 18).",
-		"18. NEW PROJECTS IN A PERIOD",
-		"THE DATE FIELD IS project__project_start_date, the project's start date in the directory. It is the formation date: the day the project became officially associated with the Linux Foundation or the respective entity.",
-		// the two dates it must not use, and what they answer
-		"NOT metric_time and NOT project__created_date: on pcc_project_count both of those are the day the directory record was created",
-		`they answer a different question ("projects added to the directory") with a different figure`,
-		// the call, whole
-		"THE CALL: pcc_project_count where {{ Dimension('project__project_status') }} = 'Active' AND {{ Dimension('project__is_internal_project') }} = false AND {{ TimeDimension('project__project_start_date','DAY') }} >= '<start>' AND {{ TimeDimension('project__project_start_date','DAY') }} <= '<end>'",
-		"THE COUNT IS pcc_project_count, never project_count.",
-		"No metric_time anywhere in this call: not in where, not in group_by",
-		"For a trend group by project__project_start_date__month",
-		"Use metric_time on pcc_project_count only when the question is when a project was added to the directory",
-		// what the figure is, said in the answer
-		"Say in the answer that the figure counts by formation date",
-		"status as of today, not as of the period",
-		"a project with no formation date is in no period",
-		"SCOPE: the whole Linux Foundation — put no project or foundation filter in this call.",
+		// which date, and what it is
+		"filter the FORMATION DATE, project__project_start_date (the project's start date in the directory: the day it became officially associated with the Linux Foundation or the respective entity), on pcc_project_count:",
+		// the dates it must not use, and what they answer
+		`NEVER metric_time or project__created_date: on this count they are the day the directory record was created and answer "projects added to the directory", a different figure.`,
+		// which count
+		"NEVER project_count.",
+		"For a trend group by project__project_start_date__month.",
+		// the scope and what the figure means
+		"SCOPE: the whole Linux Foundation, no project or foundation filter.",
+		"It counts every level of the hierarchy, with status as of today, so the figure for a closed period can still move;",
+		"a project with no formation date is in no period.",
+		"Say in the answer that the figure counts by formation date: the layer holds no status-change date.",
 	} {
 		if !strings.Contains(text, want) {
-			t.Errorf("recipe 18 (new projects) missing %q", want)
+			t.Errorf("the new-projects section is missing %q", want)
 		}
 	}
-	// The worked example carries the whole call on the formation date.
-	const example = "New projects that became active in a year (recipe 18):\n" +
+	if strings.Contains(section, "TimeDimension('metric_time'") {
+		t.Error("the new-projects section must not show a window on metric_time")
+	}
+	// It sits with the rules on windows, before the recipes.
+	windows := strings.Index(semanticLayerGuidance, "\n## Windows\n")
+	here := strings.Index(semanticLayerGuidance, "\n## New projects in a period\n")
+	recipes := strings.Index(semanticLayerGuidance, "\n## Worked recipes\n")
+	if windows < 0 || here < 0 || recipes < 0 || windows >= here || here >= recipes {
+		t.Error(`"New projects in a period" must sit after Windows and before the worked recipes`)
+	}
+	// The worked example carries the same call with dates.
+	const example = "New projects that became active in a year (New projects in a period):\n" +
 		"  metrics=pcc_project_count\n" +
 		"  where={{ Dimension('project__project_status') }} = 'Active' AND {{ Dimension('project__is_internal_project') }} = false AND {{ TimeDimension('project__project_start_date','DAY') }} >= '2026-01-01' AND {{ TimeDimension('project__project_start_date','DAY') }} <= '2026-12-31'\n"
 	if !strings.Contains(semanticLayerGuidance, example) {
 		t.Error("the worked example for new projects must carry the whole call on project__project_start_date")
-	}
-	// The recipe itself never builds its window on metric_time.
-	_, recipe, found := strings.Cut(semanticLayerGuidance, "18. NEW PROJECTS IN A PERIOD")
-	if !found {
-		t.Fatal("guidance is missing recipe 18")
-	}
-	recipe, _, _ = strings.Cut(recipe, "\n## Worked examples")
-	if strings.Contains(recipe, "TimeDimension('metric_time'") {
-		t.Error("recipe 18 must not show a window on metric_time")
-	}
-	// What the figure means, inside the recipe itself: each of these changes
-	// how a reader takes the count, so none may drop out unnoticed.
-	recipe = strings.Join(strings.Fields(recipe), " ")
-	for _, want := range []string{
-		"WHAT IT COUNTS: every level of the hierarchy, a foundation and its sub-projects alike",
-		"so a past period leaves out projects archived since and the figure for a closed period can still move",
-		`The layer holds no date on which a status changed: "became active in a period" is read by the formation date, and the answer says so`,
-	} {
-		if !strings.Contains(recipe, want) {
-			t.Errorf("recipe 18 (new projects) must say what the figure means: missing %q", want)
-		}
 	}
 }
 
 // TestGuidanceNamesOnlyTheDirectoryProjectCount pins which count answers
 // project questions: pcc_project_count. The semantic layer also carries a
 // second count, project_count, on another model with another date; the
-// semantic-layer guidance names it only to say "never project_count", and no
-// other guidance surface names it at all.
+// semantic-layer guidance names it only to say never to use it, and no other
+// guidance surface names it at all. The new-projects section offers no
+// project or foundation scope.
 func TestGuidanceNamesOnlyTheDirectoryProjectCount(t *testing.T) {
 	bare := regexp.MustCompile(`(^|[^A-Za-z_])project_count([^A-Za-z_]|$)`)
 	for name, text := range map[string]string{
@@ -219,28 +224,19 @@ func TestGuidanceNamesOnlyTheDirectoryProjectCount(t *testing.T) {
 		}
 	}
 	text := strings.Join(strings.Fields(semanticLayerGuidance), " ")
-	for _, want := range []string{
-		"this layer's pcc_project_count counts the authoritative project directory, and it is THE count for projects — never project_count: a second count on another model, with another date;",
-		"THE COUNT IS pcc_project_count, never project_count.",
-	} {
-		if !strings.Contains(text, want) {
-			t.Errorf("semantic layer guidance must say which project count to use: missing %q", want)
-		}
+	const routing = "this layer's pcc_project_count counts the authoritative project directory, and it is THE count for projects — never project_count: a second count on another model, with another date;"
+	if !strings.Contains(text, routing) {
+		t.Errorf("semantic layer guidance must say which project count to use: missing %q", routing)
 	}
-	// Every mention of the second count is a warning against it, and the
-	// recipe offers no foundation or project scope.
-	warned := strings.ReplaceAll(text, "never project_count", "")
+	// Every mention of the second count is a warning against it.
+	warned := strings.ReplaceAll(strings.ReplaceAll(text, "never project_count", ""), "NEVER project_count", "")
 	if m := bare.FindString(warned); m != "" {
-		t.Errorf("semantic layer guidance names project_count outside a \"never project_count\" warning (%q)", m)
+		t.Errorf("semantic layer guidance names project_count outside a warning against it (%q)", m)
 	}
-	_, recipe, found := strings.Cut(semanticLayerGuidance, "18. NEW PROJECTS IN A PERIOD")
-	if !found {
-		t.Fatal("guidance is missing recipe 18")
-	}
-	recipe, _, _ = strings.Cut(recipe, "\n## Worked examples")
+	section := newProjectsSection(t)
 	for _, scoped := range []string{"project__foundation_slug", "project__project_path", "project__slug", "project__parent_project_slug"} {
-		if strings.Contains(recipe, scoped) {
-			t.Errorf("recipe 18 must offer no project or foundation scope, but names %s", scoped)
+		if strings.Contains(section, scoped) {
+			t.Errorf("the new-projects section must offer no project or foundation scope, but names %s", scoped)
 		}
 	}
 }

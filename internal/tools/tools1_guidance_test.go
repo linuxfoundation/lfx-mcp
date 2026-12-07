@@ -19,7 +19,7 @@ func TestTools1GuidanceRoutesDirectoryProjectCounts(t *testing.T) {
 	if !found {
 		t.Fatal("guidance is missing its protocol section after routing")
 	}
-	const want = "How many projects a foundation or parent has: this layer's project metrics count the authoritative project directory; search_projects and count_lfx_resources count only projects onboarded into LFX v2 and can be lower — use the tools to resolve names and slugs, the layer for the number. Projects NEW in a period: filter project__project_start_date (the formation date), never metric_time — recipe 18."
+	const want = "How many projects a foundation or parent has: this layer's pcc_project_count counts the authoritative project directory, and it is THE count for projects — never project_count, a second count on another model with another date that can lag the directory; search_projects and count_lfx_resources count only projects onboarded into LFX v2 and can be lower — use the tools to resolve names and slugs, the layer for the number. Projects NEW in a period: filter project__project_start_date (the formation date), never metric_time — recipe 18."
 	if !strings.Contains(strings.Join(strings.Fields(routing), " "), want) {
 		t.Error("routing must distinguish directory project counts from onboarded v2 project lookups")
 	}
@@ -159,6 +159,7 @@ func TestSemanticLayerGuidanceNewProjectsDateField(t *testing.T) {
 		`they answer a different question ("projects added to the directory") with a different figure`,
 		// the call, whole
 		"THE CALL: pcc_project_count where {{ Dimension('project__project_status') }} = 'Active' AND {{ Dimension('project__is_internal_project') }} = false AND {{ TimeDimension('project__project_start_date','DAY') }} >= '<start>' AND {{ TimeDimension('project__project_start_date','DAY') }} <= '<end>'",
+		"THE COUNT IS pcc_project_count, never project_count.",
 		"No metric_time anywhere in this call: not in where, not in group_by",
 		"For a trend group by project__project_start_date__month",
 		"Use metric_time on pcc_project_count only when the question is when a project was added to the directory",
@@ -203,19 +204,33 @@ func TestSemanticLayerGuidanceNewProjectsDateField(t *testing.T) {
 	}
 }
 
-// TestGuidanceNamesOnlyTheDirectoryProjectCount pins that no guidance surface
-// names the semantic layer's second project count, project_count: project
-// counting has one route, pcc_project_count, and guidance never advertises a
-// metric the data tools do not serve.
+// TestGuidanceNamesOnlyTheDirectoryProjectCount pins which count answers
+// project questions: pcc_project_count. The semantic layer also carries a
+// second count, project_count, on another model with another date; the
+// semantic-layer guidance names it only to say "never project_count", and no
+// other guidance surface names it at all.
 func TestGuidanceNamesOnlyTheDirectoryProjectCount(t *testing.T) {
 	bare := regexp.MustCompile(`(^|[^A-Za-z_])project_count([^A-Za-z_]|$)`)
 	for name, text := range map[string]string{
-		"semantic layer guidance":  semanticLayerGuidance,
 		"standard metric guidance": standardMetricsGuidance,
 		"tool description":         standardMetricsDescription,
 	} {
 		if m := bare.FindString(text); m != "" {
 			t.Errorf("%s names project_count (%q); the project count is pcc_project_count", name, m)
 		}
+	}
+	text := strings.Join(strings.Fields(semanticLayerGuidance), " ")
+	for _, want := range []string{
+		"this layer's pcc_project_count counts the authoritative project directory, and it is THE count for projects — never project_count",
+		"THE COUNT IS pcc_project_count, never project_count.",
+	} {
+		if !strings.Contains(text, want) {
+			t.Errorf("semantic layer guidance must say which project count to use: missing %q", want)
+		}
+	}
+	// Every mention of the second count is a warning against it.
+	warned := strings.ReplaceAll(text, "never project_count", "")
+	if m := bare.FindString(warned); m != "" {
+		t.Errorf("semantic layer guidance names project_count outside a \"never project_count\" warning (%q)", m)
 	}
 }

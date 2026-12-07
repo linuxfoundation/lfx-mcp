@@ -19,7 +19,7 @@ func TestTools1GuidanceRoutesDirectoryProjectCounts(t *testing.T) {
 	if !found {
 		t.Fatal("guidance is missing its protocol section after routing")
 	}
-	const want = "How many projects a foundation or parent has: this layer's pcc_project_count counts the authoritative project directory, and it is THE count for projects — never project_count: a second count on another model; search_projects and count_lfx_resources count only projects onboarded into LFX v2 and can be lower — use the tools to resolve names and slugs, the layer for the number. Unless the question names another status, count Active projects that are not internal (project__project_status = 'Active' AND project__is_internal_project = false) and say so. One foundation's projects: filter project__foundation_slug AND leave out the foundation's own row with project__slug <> that slug — a filter, never a subtraction from the result. Projects NEW in a period: filter project__project_start_date (the formation date) — see \"New projects in a period\" below."
+	const want = "How many projects a foundation or parent has: this layer's pcc_project_count counts the authoritative project directory, and it is THE count for projects — never project_count: a second count on another model; search_projects and count_lfx_resources count only projects onboarded into LFX v2 and can be lower — use the tools to resolve names and slugs, the layer for the number. Unless the question names another status, count Active projects that are not internal (project__project_status = 'Active' AND project__is_internal_project = false) and say so. One foundation's projects: filter project__foundation_slug AND leave out the foundation's own row with project__slug <> that slug — a filter, never a subtraction from the result. Projects NEW or ACTIVE in a period: filter project__project_start_date (the formation date) — see \"New and active projects in a period\" below."
 	if !strings.Contains(strings.Join(strings.Fields(routing), " "), want) {
 		t.Error("routing must distinguish directory project counts from onboarded v2 project lookups, " +
 			"default to Active projects that are not internal, and leave a foundation's own row out of its count by a filter")
@@ -140,17 +140,17 @@ func TestGuidanceMeetingAccountCoverage(t *testing.T) {
 	}
 }
 
-// newProjectsSection returns the guidance's "New projects in a period"
+// newProjectsSection returns the guidance's "New and active projects in a period"
 // section, from its heading to the next one.
 func newProjectsSection(t *testing.T) string {
 	t.Helper()
-	_, section, found := strings.Cut(semanticLayerGuidance, "## New projects in a period\n")
+	_, section, found := strings.Cut(semanticLayerGuidance, "## New and active projects in a period\n")
 	if !found {
-		t.Fatal(`guidance is missing its "New projects in a period" section`)
+		t.Fatal(`guidance is missing its "New and active projects in a period" section`)
 	}
 	section, _, found = strings.Cut(section, "\n## ")
 	if !found {
-		t.Fatal(`guidance has no section after "New projects in a period"`)
+		t.Fatal(`guidance has no section after "New and active projects in a period"`)
 	}
 	return section
 }
@@ -203,6 +203,12 @@ func TestSemanticLayerGuidanceNewProjectsDateField(t *testing.T) {
 		// which count
 		"NEVER project_count.",
 		"For a trend group by project__project_start_date__month.",
+		// totals: up to a date, and today's; and the two readings of "active in a period"
+		`TOTAL active up to a date ("active projects by the end of the year"): the same call with only the <= bound — the projects formed by that date that are Active today, not the total that was Active then.`,
+		"Today's total: no window at all.",
+		`When "active projects in a period" can mean the new ones or the total, give both and name each.`,
+		// the questions the section answers
+		`"New projects this year", "projects set to active this year", "projects launched", "projects that joined", "active projects in a year": count by the project START DATE,`,
 		// the scope and what the figure means
 		"SCOPE: the whole Linux Foundation, no project or foundation filter.",
 		"It counts every level of the hierarchy, the foundations themselves included, with status as of today, so the figure for a closed period can still move;",
@@ -222,13 +228,13 @@ func TestSemanticLayerGuidanceNewProjectsDateField(t *testing.T) {
 	}
 	// It sits with the rules on windows, before the recipes.
 	windows := strings.Index(semanticLayerGuidance, "\n## Windows\n")
-	here := strings.Index(semanticLayerGuidance, "\n## New projects in a period\n")
+	here := strings.Index(semanticLayerGuidance, "\n## New and active projects in a period\n")
 	recipes := strings.Index(semanticLayerGuidance, "\n## Worked recipes\n")
 	if windows < 0 || here < 0 || recipes < 0 || windows >= here || here >= recipes {
-		t.Error(`"New projects in a period" must sit after Windows and before the worked recipes`)
+		t.Error(`"New and active projects in a period" must sit after Windows and before the worked recipes`)
 	}
 	// The worked example carries the same call with dates.
-	const example = "New projects that became active in a year (New projects in a period):\n" +
+	const example = "New projects that became active in a year (New and active projects in a period):\n" +
 		"  metrics=new_project_count\n" +
 		"  where={{ TimeDimension('project__project_start_date','DAY') }} >= '2026-01-01' AND {{ TimeDimension('project__project_start_date','DAY') }} <= '2026-12-31'\n"
 	if !strings.Contains(semanticLayerGuidance, example) {

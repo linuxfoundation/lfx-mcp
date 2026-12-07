@@ -18,7 +18,7 @@ func TestTools1GuidanceRoutesDirectoryProjectCounts(t *testing.T) {
 	if !found {
 		t.Fatal("guidance is missing its protocol section after routing")
 	}
-	const want = "How many projects a foundation or parent has: this layer's project metrics count the authoritative project directory; search_projects and count_lfx_resources count only projects onboarded into LFX v2 and can be lower — use the tools to resolve names and slugs, the layer for the number."
+	const want = "How many projects a foundation or parent has: this layer's project metrics count the authoritative project directory; search_projects and count_lfx_resources count only projects onboarded into LFX v2 and can be lower — use the tools to resolve names and slugs, the layer for the number. Projects NEW in a period: filter project__project_start_date (the formation date), never metric_time — recipe 18."
 	if !strings.Contains(strings.Join(strings.Fields(routing), " "), want) {
 		t.Error("routing must distinguish directory project counts from onboarded v2 project lookups")
 	}
@@ -135,5 +135,56 @@ func TestGuidanceMeetingAccountCoverage(t *testing.T) {
 		if strings.Contains(text, gone) {
 			t.Errorf("meeting guidance still claims %q", gone)
 		}
+	}
+}
+
+// TestSemanticLayerGuidanceNewProjectsDateField pins recipe 18: "new
+// projects in a period" is counted by the formation date
+// (project__project_start_date), never by metric_time, which on
+// pcc_project_count is the directory creation date and answers "added to the
+// directory". Two sessions that picked the date themselves returned two
+// different counts for one question; the recipe, the routing bullet, the
+// Windows section and the worked example each name the field.
+func TestSemanticLayerGuidanceNewProjectsDateField(t *testing.T) {
+	text := strings.Join(strings.Fields(semanticLayerGuidance), " ")
+	for _, want := range []string{
+		// the routing bullet, the Windows section and the recipe name the field
+		"Projects NEW in a period: filter project__project_start_date (the formation date), never metric_time — recipe 18.",
+		"New projects in a period are the one window that is NOT on metric_time: filter project__project_start_date, the formation date (recipe 18).",
+		"18. NEW PROJECTS IN A PERIOD",
+		"THE DATE FIELD IS project__project_start_date, the formation date",
+		// the two dates it must not use, and what they answer
+		"NOT metric_time and NOT project__created_date: on pcc_project_count both of those are the day the directory record was created",
+		`they answer a different question ("projects added to the directory") with a different figure`,
+		// the call, whole
+		"THE CALL: pcc_project_count where {{ Dimension('project__project_status') }} = 'Active' AND {{ Dimension('project__is_internal_project') }} = false AND {{ TimeDimension('project__project_start_date','DAY') }} >= '<start>' AND {{ TimeDimension('project__project_start_date','DAY') }} <= '<end>'",
+		"No metric_time anywhere in this call: not in where, not in group_by",
+		"For a trend group by project__project_start_date__month",
+		"Use metric_time on pcc_project_count only when the question is when a project was added to the directory",
+		// what the figure is, said in the answer
+		"Say in the answer that the figure counts by formation date",
+		"status as of today, not as of the period",
+		"a project with no formation date is in no period",
+		"keep the row with no foundation",
+	} {
+		if !strings.Contains(text, want) {
+			t.Errorf("recipe 18 (new projects) missing %q", want)
+		}
+	}
+	// The worked example carries the whole call on the formation date.
+	const example = "New projects that became active in a year (recipe 18):\n" +
+		"  metrics=pcc_project_count\n" +
+		"  where={{ Dimension('project__project_status') }} = 'Active' AND {{ Dimension('project__is_internal_project') }} = false AND {{ TimeDimension('project__project_start_date','DAY') }} >= '2026-01-01' AND {{ TimeDimension('project__project_start_date','DAY') }} <= '2026-12-31'\n"
+	if !strings.Contains(semanticLayerGuidance, example) {
+		t.Error("the worked example for new projects must carry the whole call on project__project_start_date")
+	}
+	// The recipe itself never builds its window on metric_time.
+	_, recipe, found := strings.Cut(semanticLayerGuidance, "18. NEW PROJECTS IN A PERIOD")
+	if !found {
+		t.Fatal("guidance is missing recipe 18")
+	}
+	recipe, _, _ = strings.Cut(recipe, "\n## Worked examples")
+	if strings.Contains(recipe, "TimeDimension('metric_time'") {
+		t.Error("recipe 18 must not show a window on metric_time")
 	}
 }

@@ -5,6 +5,7 @@
 package tools
 
 import (
+	"regexp"
 	"strings"
 	"testing"
 )
@@ -186,5 +187,35 @@ func TestSemanticLayerGuidanceNewProjectsDateField(t *testing.T) {
 	recipe, _, _ = strings.Cut(recipe, "\n## Worked examples")
 	if strings.Contains(recipe, "TimeDimension('metric_time'") {
 		t.Error("recipe 18 must not show a window on metric_time")
+	}
+	// What the figure means, inside the recipe itself: each of these changes
+	// how a reader takes the count, so none may drop out unnoticed.
+	recipe = strings.Join(strings.Fields(recipe), " ")
+	for _, want := range []string{
+		"WHAT IT COUNTS: every level of the hierarchy, a foundation and its sub-projects alike",
+		"so a past period leaves out projects archived since and the figure for a closed period can still move",
+		`The layer holds no date on which a status changed: "became active in a period" is read by the formation date, and the answer says so`,
+		"By foundation: group by project__foundation_slug and keep the row with no foundation; it is real, never drop it",
+	} {
+		if !strings.Contains(recipe, want) {
+			t.Errorf("recipe 18 (new projects) must say what the figure means: missing %q", want)
+		}
+	}
+}
+
+// TestGuidanceNamesOnlyTheDirectoryProjectCount pins that no guidance surface
+// names the semantic layer's second project count, project_count: project
+// counting has one route, pcc_project_count, and guidance never advertises a
+// metric the data tools do not serve.
+func TestGuidanceNamesOnlyTheDirectoryProjectCount(t *testing.T) {
+	bare := regexp.MustCompile(`(^|[^A-Za-z_])project_count([^A-Za-z_]|$)`)
+	for name, text := range map[string]string{
+		"semantic layer guidance":  semanticLayerGuidance,
+		"standard metric guidance": standardMetricsGuidance,
+		"tool description":         standardMetricsDescription,
+	} {
+		if m := bare.FindString(text); m != "" {
+			t.Errorf("%s names project_count (%q); the project count is pcc_project_count", name, m)
+		}
 	}
 }

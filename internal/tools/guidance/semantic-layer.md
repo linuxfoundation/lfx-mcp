@@ -21,6 +21,15 @@ Dimension qualified_names are entity__field, prefix per metric — copy from exp
   training and health figures, and people rankings (top contributors, top
   maintainers) are standard metrics, not lens questions.
 - Committee/board/ambassador rosters: committee tools. Ranking organisations by seats: count each candidate organisation with count_lfx_resources (type=committee_member, tags_all organization_id:<SFID>, plus committee_category:Board for board seats) — seats visible to you in LFX v2. An open LF-wide ranking over every organisation is query_lfx_lens as the last resort, labelled generated SQL over the warehouse copy of the v1 committee records, active seats only (end date empty or in the future), LF staff and unaffiliated seats set aside and said; that copy differs from the LFX v2 committee service, so say which one was read and never combine or reconcile the two. Meeting lists and one meeting's details: meeting tools. Counts of meetings and participants with the caller's visibility: count_lfx_resources and search_past_meeting_participants (recipe 12). Meeting TOTALS over a period (occurrences, scheduled minutes, unique attendees, attendances) are in this layer (recipe 12). "Who represents ORG at FOUNDATION" has two true answers: the membership's contact of record (get_membership_key_contacts — key-contact roles such as Representative/Voting Contact, Authorized Signatory or Billing Contact; status Active or Inactive) and who holds the seat (get_org_committee_seats or search_committee_members — roster rows with voting_status Voting Rep, Alternate Voting Rep, Observer, Emeritus or None). They are different records and can name different people: return both, labelled, never one for the other; the seats that represent the organization are Board seats and Voting Rep or Alternate Voting Rep seats on any committee, member-class rosters filed under category Other included, never Board alone; a contact carries an updated date; a seat row carries a role or voting term date only where one is recorded (search_committee_members, get_committee_member; 0001-01-01 means none; get_org_committee_seats rows carry no date), and its created/updated stamps date the LFX v2 record, not the seat — cite a term date as recorded, never a stamp, never "current" or "member since". Without the organisation grant, get_org_committee_seats refuses and returns no contacts either: a refusal is the gate, never 'no seats'; read the contacts through search_members → get_membership_key_contacts and the seats through search_committee_members or count_lfx_resources, both "visible to you", and say an empty side is what you can see, not an absence.
+- Meeting questions by committee or meeting type, foundation, project or
+  company (board attendance per foundation, technical against marketing
+  attendance, meetings held in one period against another, who from a company
+  attends) are this layer, recipe 12 and its worked examples, never
+  query_lfx_lens: the attendance metrics take primary_key__committee_type and
+  project__foundation_slug in one query (get_dimension_values for the type
+  literals). list_metrics('meeting') returns the occurrence and minute metrics
+  only; the attendance metrics come back for 'attendee' or 'invited'.
+  Engagement scores: recipe 18.
 - How many projects a foundation or parent has: this layer's pcc_project_count counts the authoritative project directory, and it is THE count for projects — never project_count: a second count on another model; search_projects and count_lfx_resources count only projects onboarded into LFX v2 and can be lower — use the tools to resolve names and slugs, the layer for the number. Unless the question names another status, count Active projects that are not internal (project__project_status = 'Active' AND project__is_internal_project = false) and say so. One foundation's projects: filter project__foundation_slug AND leave out the foundation's own row with project__slug <> that slug — a filter, never a subtraction from the result. Projects NEW or ACTIVE in a period: filter project__project_start_date (the formation date) — see "New and active projects in a period" below.
 - Where this layer and the standard metrics read differently (both are
   right; say which one you used): dates are UTC calendar days on the
@@ -528,6 +537,18 @@ how that figure is read, in the reader's words: no metric, dimension or
 column names, keys, SQL or tool names unless asked how it was made. Grain,
 vocabulary and timezone notes stay in context.
 
+18. ENGAGEMENT SCORES. avg_monthly_engagement_score and the
+avg_*_engagement_score metrics (board meeting attendance, event attendance,
+mailing-list contributions and the others list_metrics('engagement') returns)
+are monthly readings per organisation and project. Their only dimensions are
+account_project_month_id__* (account_name, project_slug, project_name,
+is_member, membership_tier, membership_status) and metric_time at MONTH grain:
+filter with {{ TimeDimension('metric_time','MONTH') }} and group by
+metric_time__month. A DAY filter is refused as not matching any available
+group-by item, and project__foundation_slug and the account entity are not on
+these metrics. They are averages: never sum them, or average them again,
+across months or organisations; group by what the question compares.
+
 ## Worked examples (verified live)
 
 Top CNCF member orgs by dues:
@@ -570,6 +591,26 @@ Org share of PyTorch code activity (recipe 2):
 New projects that became active in a year (New and active projects in a period):
   metrics=new_project_count
   where={{ TimeDimension('project__project_start_date','DAY') }} >= '2026-01-01' AND {{ TimeDimension('project__project_start_date','DAY') }} <= '2026-12-31'
+
+Board-meeting attendance by foundation (recipe 12):
+  metrics=unique_attendees,attendees_count,invited_count
+  group_by=project__foundation_slug,primary_key__committee_type
+  where={{ Dimension('primary_key__committee_type') }} = 'Board' AND {{ TimeDimension('metric_time','DAY') }} >= '2025-12-10' AND {{ TimeDimension('metric_time','DAY') }} <= '2026-12-09'
+
+Board meetings held by foundation, quarter by quarter (recipe 12):
+  metrics=meeting_occurrences,scheduled_meeting_minutes
+  group_by=project__foundation_slug,meeting_and_occurrence_id__committee_type,metric_time__quarter
+  where={{ Dimension('meeting_and_occurrence_id__committee_type') }} = 'Board' AND {{ Dimension('meeting_and_occurrence_id__has_attendance') }} = true AND {{ TimeDimension('metric_time','DAY') }} >= '2026-04-01' AND {{ TimeDimension('metric_time','DAY') }} <= '2026-09-30'
+
+CNCF meeting attendance by company and committee type (recipe 12):
+  metrics=unique_attendees,attendees_count,invited_count
+  group_by=account__top_parent_name,primary_key__committee_type
+  where={{ Dimension('project__foundation_slug') }} = 'cncf' AND {{ TimeDimension('metric_time','DAY') }} >= '2025-12-10' AND {{ TimeDimension('metric_time','DAY') }} <= '2026-12-09'
+
+CNCF member engagement scores by month (recipe 18):
+  metrics=avg_board_meeting_attendance_engagement_score,avg_event_attendance_engagement_score,avg_mailing_list_contributions_engagement_score
+  group_by=account_project_month_id__account_name,metric_time__month
+  where={{ Dimension('account_project_month_id__is_member') }} = true AND {{ Dimension('account_project_month_id__project_slug') }} = 'cncf' AND {{ TimeDimension('metric_time','MONTH') }} >= '2026-09-01'
 
 Prefer repeatable answers: standard metric > named metric > lens SQL — label
 anything below the top rung; struggling, re-read the recipe BEFORE any

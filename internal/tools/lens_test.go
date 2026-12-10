@@ -239,7 +239,7 @@ func TestExploreSemanticLayerDescription(t *testing.T) {
 	for _, want := range []string{
 		// The covered domains, named so routing works from this tool.
 		"contributor, contribution, membership, revenue, event, registration, speaker, sponsorship, enrollment, certification, maintainer, health",
-		"engagement score", "survey (NPS)", "web session", "paid ads",
+		"engagement score", "survey (NPS)",
 		// Scheduled, not actual, duration: the data cannot measure time spent.
 		"meeting (occurrences, scheduled minutes, attendance)",
 		"country, region, parent organization or project tree",
@@ -307,7 +307,7 @@ func TestQuerySemanticLayerDescription(t *testing.T) {
 		// The answer contract.
 		"State definition and window",
 		// The covered domains, named so routing works from this tool.
-		"engagement, surveys, web sessions, paid ads, social listening",
+		"engagement, meetings by committee type, surveys, social listening",
 		"country/region",
 	} {
 		if !strings.Contains(querySemanticLayerDescription, want) {

@@ -679,6 +679,53 @@ func TestSemanticLayerGuidanceMaintainerSplitsAndRosterSources(t *testing.T) {
 	}
 }
 
+// TestMeetingQuestionsRouteToTheSemanticLayer pins where meeting questions by
+// committee type, foundation or company go: the semantic layer, never the lens.
+// Clients sent them to query_lfx_lens because no description named meetings as
+// a layer domain and the lens description called meeting totals a standard
+// metric, which no family covers. It also pins the two discovery traps the same
+// sessions hit: list_metrics('meeting') does not return the attendance metrics,
+// and the engagement scores refuse a day-grain filter. Web and paid-ads metrics
+// are not on the layer, so no description may advertise them.
+func TestMeetingQuestionsRouteToTheSemanticLayer(t *testing.T) {
+	text := strings.Join(strings.Fields(semanticLayerGuidance), " ")
+	for _, want := range []string{
+		"are this layer, recipe 12 and its worked examples, never query_lfx_lens",
+		"the attendance metrics take primary_key__committee_type and project__foundation_slug in one query",
+		"list_metrics('meeting') returns the occurrence and minute metrics only; the attendance metrics come back for 'attendee' or 'invited'",
+		"18. ENGAGEMENT SCORES.",
+		"metric_time at MONTH grain: filter with {{ TimeDimension('metric_time','MONTH') }} and group by metric_time__month",
+		"never sum them, or average them again, across months or organisations",
+		"Board-meeting attendance by foundation (recipe 12):",
+		"CNCF member engagement scores by month (recipe 18):",
+	} {
+		if !strings.Contains(text, want) {
+			t.Errorf("semantic layer guidance missing %q", want)
+		}
+	}
+
+	lens := listRegisteredTool(t, "query_lfx_lens", RegisterQueryLFXLens)
+	if !strings.Contains(lens.Description, "Meeting totals and attendance, by committee type, foundation or company: query_lfx_semantic_layer, never this tool.") {
+		t.Error("query_lfx_lens description must send meeting totals and attendance to query_lfx_semantic_layer")
+	}
+	if strings.Contains(lens.Description, "meeting totals (occurrences, scheduled minutes, attendees) - is a standard metric first") {
+		t.Error("query_lfx_lens description must not call meeting totals a standard metric: no family covers meetings")
+	}
+	if !strings.Contains(querySemanticLayerDescription, "meetings by committee type") {
+		t.Error("query_lfx_semantic_layer description must name meetings as a layer domain")
+	}
+	for name, desc := range map[string]string{
+		"explore_lfx_semantic_layer": exploreSemanticLayerDescription,
+		"query_lfx_semantic_layer":   querySemanticLayerDescription,
+	} {
+		for _, unwanted := range []string{"web session", "paid ads"} {
+			if strings.Contains(desc, unwanted) {
+				t.Errorf("%s description advertises %q, which the layer does not serve", name, unwanted)
+			}
+		}
+	}
+}
+
 // TestStandardMetricsGuidanceCarriesNoFigure pins that the guidance quotes
 // no absolute figure: a number in the guidance goes stale the day after it
 // is written and gets quoted as if it were the answer. Dates, parameter

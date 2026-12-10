@@ -307,7 +307,7 @@ func TestQuerySemanticLayerDescription(t *testing.T) {
 		// The answer contract.
 		"State definition and window",
 		// The covered domains, named so routing works from this tool.
-		"engagement, meetings by committee type, surveys, social listening",
+		"engagement, meetings by meeting type, surveys, social listening",
 		"country/region",
 	} {
 		if !strings.Contains(querySemanticLayerDescription, want) {

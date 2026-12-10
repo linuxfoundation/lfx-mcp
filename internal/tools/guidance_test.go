@@ -690,28 +690,76 @@ func TestSemanticLayerGuidanceMaintainerSplitsAndRosterSources(t *testing.T) {
 func TestMeetingQuestionsRouteToTheSemanticLayer(t *testing.T) {
 	text := strings.Join(strings.Fields(semanticLayerGuidance), " ")
 	for _, want := range []string{
-		"are this layer, recipe 12 and its worked examples, never query_lfx_lens",
-		"the attendance metrics take primary_key__committee_type and project__foundation_slug in one query",
+		// Routing: meeting totals and attendance go to the layer, with the
+		// two carve-outs recipe 12 keeps elsewhere.
+		"and attendance by company, are this layer, recipe 12 and its worked examples, not query_lfx_lens",
+		"the attendance metrics take primary_key__effective_meeting_type and project__foundation_slug in one query",
+		"The kind of meeting (a board meeting) is effective_meeting_type, not committee_type; get_dimension_values for the literals",
+		"Named attendees are search_past_meeting_participants, and distinct meetings a company's people attended is query_lfx_lens (recipe 12)",
 		"list_metrics('meeting') returns the occurrence and minute metrics only; the attendance metrics come back for 'attendee' or 'invited'",
+		"Engagement scores: recipe 18.",
+		// Recipe 12: which dimension says what kind of meeting it was.
+		"Board meetings are effective_meeting_type = 'Board', never committee_type = 'Board', which is the committee's bucket",
+		"an explicit 'None' never counts as Board",
+		// Recipe 18: grain, dimensions, the refusal and what is not there.
 		"18. ENGAGEMENT SCORES.",
-		"metric_time at MONTH grain: filter with {{ TimeDimension('metric_time','MONTH') }} and group by metric_time__month",
+		"the others list_metrics('engagement') returns",
+		"Their only dimensions are account_project_month_id__* (account_name, project_slug, project_name, is_member, membership_tier, membership_status) and metric_time at MONTH grain",
+		"filter with {{ TimeDimension('metric_time','MONTH') }} and group by metric_time__month",
+		"A DAY filter is refused as not matching any available group-by item",
+		"project__foundation_slug and the account entity are not on these metrics",
+		"bound the window at both ends",
 		"never sum them, or average them again, across months or organisations",
-		"Board-meeting attendance by foundation (recipe 12):",
-		"CNCF member engagement scores by month (recipe 18):",
+		"engagement scores account_project_month_id__project_slug (recipe 18)",
 	} {
 		if !strings.Contains(text, want) {
 			t.Errorf("semantic layer guidance missing %q", want)
 		}
 	}
 
+	// The four worked examples, query clauses included: agents copy them.
+	for _, want := range []string{
+		"Board-meeting attendance by foundation (recipe 12):\n" +
+			"  metrics=unique_attendees,attendees_count,invited_count\n" +
+			"  group_by=project__foundation_slug,primary_key__effective_meeting_type\n" +
+			"  order_by=-unique_attendees limit=20\n" +
+			"  where={{ Dimension('primary_key__effective_meeting_type') }} = 'Board' AND",
+		"Board meetings held by foundation, quarter by quarter (recipe 12):\n" +
+			"  metrics=meeting_occurrences,scheduled_meeting_minutes\n" +
+			"  group_by=project__foundation_slug,meeting_and_occurrence_id__effective_meeting_type,metric_time__quarter\n" +
+			"  order_by=project__foundation_slug,metric_time__quarter limit=50\n" +
+			"  where={{ Dimension('meeting_and_occurrence_id__effective_meeting_type') }} = 'Board' AND {{ Dimension('meeting_and_occurrence_id__has_attendance') }} = true AND",
+		"CNCF meeting attendance by company and meeting type (recipe 12):\n" +
+			"  metrics=unique_attendees,attendees_count\n" +
+			"  group_by=account__top_parent_name,primary_key__effective_meeting_type\n" +
+			"  order_by=-unique_attendees limit=50\n" +
+			"  where={{ Dimension('project__foundation_slug') }} = 'cncf' AND {{ Dimension('primary_key__invitee_attended') }} = true AND",
+		"CNCF member engagement scores by month (recipe 18):\n" +
+			"  metrics=avg_board_meeting_attendance_engagement_score,avg_event_attendance_engagement_score,avg_mailing_list_contributions_engagement_score\n" +
+			"  group_by=account_project_month_id__account_name,metric_time__month\n" +
+			"  order_by=-metric_time__month,account_project_month_id__account_name limit=50\n" +
+			"  where={{ Dimension('account_project_month_id__is_member') }} = true AND {{ Dimension('account_project_month_id__project_slug') }} = 'cncf' AND {{ TimeDimension('metric_time','MONTH') }} >= ",
+	} {
+		if !strings.Contains(semanticLayerGuidance, want) {
+			t.Errorf("semantic layer guidance missing worked example %q", want)
+		}
+	}
+
 	lens := listRegisteredTool(t, "query_lfx_lens", RegisterQueryLFXLens)
-	if !strings.Contains(lens.Description, "Meeting totals and attendance, by committee type, foundation or company: query_lfx_semantic_layer, never this tool.") {
+	if !strings.Contains(lens.Description, "Meeting totals by meeting type or foundation, and attendance also by company: query_lfx_semantic_layer (guidance recipe 12).") {
 		t.Error("query_lfx_lens description must send meeting totals and attendance to query_lfx_semantic_layer")
 	}
-	if strings.Contains(lens.Description, "meeting totals (occurrences, scheduled minutes, attendees) - is a standard metric first") {
-		t.Error("query_lfx_lens description must not call meeting totals a standard metric: no family covers meetings")
+	// No meeting reading may sit in the list handed to the standard metrics:
+	// no family covers meetings.
+	from := strings.Index(lens.Description, "Everything else")
+	to := strings.Index(lens.Description, "is a standard metric first")
+	if from < 0 || to < from {
+		t.Fatal("query_lfx_lens description lost its standard-metrics handoff")
 	}
-	if !strings.Contains(querySemanticLayerDescription, "meetings by committee type") {
+	if strings.Contains(strings.ToLower(lens.Description[from:to]), "meeting") {
+		t.Errorf("query_lfx_lens description lists a meeting reading as a standard metric: %q", lens.Description[from:to])
+	}
+	if !strings.Contains(querySemanticLayerDescription, "meetings by meeting type") {
 		t.Error("query_lfx_semantic_layer description must name meetings as a layer domain")
 	}
 	for name, desc := range map[string]string{

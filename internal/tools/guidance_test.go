@@ -680,15 +680,14 @@ func TestSemanticLayerGuidanceMaintainerSplitsAndRosterSources(t *testing.T) {
 }
 
 // TestMeetingQuestionsRouteToTheSemanticLayer pins where meeting questions go:
-// totals by meeting type or foundation, and attendance by company, to the
-// semantic layer; named attendees to search_past_meeting_participants and
-// distinct meetings a company's people attended to query_lfx_lens.
-// Clients sent them to query_lfx_lens because no description named meetings as
-// a layer domain and the lens description called meeting totals a standard
-// metric, which no family covers. It also pins the two discovery traps the same
-// sessions hit: list_metrics('meeting') does not return the attendance metrics,
-// and the engagement scores refuse a day-grain filter. Web and paid-ads metrics
-// are not on the layer, so no description may advertise them.
+// recurring meeting totals and attendance route to query_lfx_standard_metrics
+// first (meeting_attendance and meetings), while slices the families do not
+// cover stay on the semantic layer (recipe 12 and its worked examples), named
+// attendees go to search_past_meeting_participants, and distinct meetings a
+// company's people attended go to query_lfx_lens. It also pins the two
+// discovery traps: list_metrics('meeting') does not return the attendance
+// metrics, and the engagement scores refuse a day-grain filter. Web and
+// paid-ads metrics are not on the layer, so no description may advertise them.
 func TestMeetingQuestionsRouteToTheSemanticLayer(t *testing.T) {
 	text := strings.Join(strings.Fields(semanticLayerGuidance), " ")
 	for _, want := range []string{

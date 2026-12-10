@@ -67,9 +67,7 @@ func TestGuidanceCommitteeCountsAndSources(t *testing.T) {
 		"Read the complete flag; an incomplete count is a lower bound",
 		"count each candidate organisation with count_lfx_resources (type=committee_member, tags_all organization_id:<SFID>, plus committee_category:Board for board seats)",
 		"seats visible to you in LFX v2",
-		"An open LF-wide ranking over every organisation is query_lfx_lens as the last resort, labelled generated SQL over the warehouse copy of the v1 committee records",
-		"active seats only (end date empty or in the future), LF staff and unaffiliated seats set aside",
-		"never combine or reconcile the two",
+		"Never route a committee-seats question to this layer or query_lfx_lens: the committee tools answer seats.",
 		"This layer has no committee metric: committees appear only as slices on the meeting models",
 		"meeting_and_occurrence_id__committee_name / meeting_and_occurrence_id__committee_type on occurrences",
 		"primary_key__committee_name / primary_key__committee_type on attendance",
@@ -80,7 +78,13 @@ func TestGuidanceCommitteeCountsAndSources(t *testing.T) {
 			t.Errorf("committee guidance missing %q", want)
 		}
 	}
-	for _, gone := range []string{"this layer's committee and maintainer models", "the committee models in this layer"} {
+	for _, gone := range []string{
+		"this layer's committee and maintainer models",
+		"the committee models in this layer",
+		"An open LF-wide ranking over every organisation is query_lfx_lens",
+		"The only warehouse reading of committee seats is query_lfx_lens",
+		"warehouse copy of the v1 committee records",
+	} {
 		if strings.Contains(text, gone) {
 			t.Errorf("committee guidance still claims %q", gone)
 		}

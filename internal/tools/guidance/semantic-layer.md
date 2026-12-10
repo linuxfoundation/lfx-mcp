@@ -18,14 +18,21 @@ Dimension qualified_names are entity__field, prefix per metric — copy from exp
 - query_lfx_lens (text-to-SQL): cross-domain joins no standard metric or
   dimension expresses — label its answers as generated SQL. Membership
   counts as of a past date or by year, social listening aggregates, event,
-  training and health figures, and people rankings (top contributors, top
+  training, health and meeting figures, and people rankings (top contributors, top
   maintainers) are standard metrics, not lens questions.
-- Committee/board/ambassador rosters: committee tools. Ranking organisations by seats: count each candidate organisation with count_lfx_resources (type=committee_member, tags_all organization_id:<SFID>, plus committee_category:Board for board seats) — seats visible to you in LFX v2. An open LF-wide ranking over every organisation is query_lfx_lens as the last resort, labelled generated SQL over the warehouse copy of the v1 committee records, active seats only (end date empty or in the future), LF staff and unaffiliated seats set aside and said; that copy differs from the LFX v2 committee service, so say which one was read and never combine or reconcile the two. Meeting lists and one meeting's details: meeting tools. Counts of meetings and participants with the caller's visibility: count_lfx_resources and search_past_meeting_participants (recipe 12). Meeting TOTALS over a period (occurrences, scheduled minutes, unique attendees, attendances) are in this layer (recipe 12). "Who represents ORG at FOUNDATION" has two true answers: the membership's contact of record (get_membership_key_contacts — key-contact roles such as Representative/Voting Contact, Authorized Signatory or Billing Contact; status Active or Inactive) and who holds the seat (get_org_committee_seats or search_committee_members — roster rows with voting_status Voting Rep, Alternate Voting Rep, Observer, Emeritus or None). They are different records and can name different people: return both, labelled, never one for the other; the seats that represent the organization are Board seats and Voting Rep or Alternate Voting Rep seats on any committee, member-class rosters filed under category Other included, never Board alone; a contact carries an updated date; a seat row carries a role or voting term date only where one is recorded (search_committee_members, get_committee_member; 0001-01-01 means none; get_org_committee_seats rows carry no date), and its created/updated stamps date the LFX v2 record, not the seat — cite a term date as recorded, never a stamp, never "current" or "member since". Without the organisation grant, get_org_committee_seats refuses and returns no contacts either: a refusal is the gate, never 'no seats'; read the contacts through search_members → get_membership_key_contacts and the seats through search_committee_members or count_lfx_resources, both "visible to you", and say an empty side is what you can see, not an absence.
-- Meeting questions by meeting type, committee type, foundation or project
-  (board attendance per foundation, technical against marketing attendance,
-  meetings held in one period against another), and attendance by company, are
-  this layer, recipe 12 and its worked examples, not query_lfx_lens: the
-  attendance metrics take primary_key__effective_meeting_type and
+- Committee/board/ambassador rosters: committee tools. Ranking organisations by seats: count each candidate organisation with count_lfx_resources (type=committee_member, tags_all organization_id:<SFID>, plus committee_category:Board for board seats) — seats visible to you in LFX v2. Never route a committee-seats question to this layer or query_lfx_lens: the committee tools answer seats. Meeting lists and one meeting's details: meeting tools. Counts of meetings and participants with the caller's visibility: count_lfx_resources and search_past_meeting_participants (recipe 12). Meeting TOTALS over a period (occurrences, scheduled minutes, unique attendees, attendances) are standard metrics first (meeting_attendance, meetings) and in this layer (recipe 12). "Who represents ORG at FOUNDATION" has two true answers: the membership's contact of record (get_membership_key_contacts — key-contact roles such as Representative/Voting Contact, Authorized Signatory or Billing Contact; status Active or Inactive) and who holds the seat (get_org_committee_seats or search_committee_members — roster rows with voting_status Voting Rep, Alternate Voting Rep, Observer, Emeritus or None). They are different records and can name different people: return both, labelled, never one for the other; the seats that represent the organization are Board seats and Voting Rep or Alternate Voting Rep seats on any committee, member-class rosters filed under category Other included, never Board alone; a contact carries an updated date; a seat row carries a role or voting term date only where one is recorded (search_committee_members, get_committee_member; 0001-01-01 means none; get_org_committee_seats rows carry no date), and its created/updated stamps date the LFX v2 record, not the seat — cite a term date as recorded, never a stamp, never "current" or "member since". Without the organisation grant, get_org_committee_seats refuses and returns no contacts either: a refusal is the gate, never 'no seats'; read the contacts through search_members → get_membership_key_contacts and the seats through search_committee_members or count_lfx_resources, both "visible to you", and say an empty side is what you can see, not an absence.
+- Meeting totals and attendance by foundation, project, organisation or meeting
+  type are standard metrics first (meeting_attendance and meetings via
+  query_lfx_standard_metrics — inventory in
+  read_lfx_standard_metrics_guidance). For slices the families do not group by
+  (committee name, committee type, meeting name, invitee role or voting
+  status, has_attendance, a project subtree below foundation level, or a
+  two-way split they lack) — or when querying this layer directly — meeting
+  questions by meeting type, committee type, foundation or project (board
+  attendance per foundation, technical against marketing attendance, meetings
+  held in one period against another), and attendance by company, are this
+  layer, recipe 12 and its worked examples, not query_lfx_lens: the attendance
+  metrics take primary_key__effective_meeting_type and
   project__foundation_slug in one query. The kind of meeting (a board meeting)
   is effective_meeting_type, not committee_type; get_dimension_values for the
   literals. Named attendees are search_past_meeting_participants, and distinct
@@ -322,9 +329,8 @@ The committee tools read the LFX v2 committee service. This layer has no
 committee metric: committees appear only as slices on the meeting models
 (meeting_and_occurrence_id__committee_name / meeting_and_occurrence_id__committee_type
 on occurrences; primary_key__committee_name / primary_key__committee_type on
-attendance). The only warehouse reading of committee seats is query_lfx_lens
-over the warehouse copy of the v1 committee records, which differs from the
-v2 service (Routing) — say which one you read. Meeting LISTS and one meeting's details:
+attendance). Never route a committee-seats question to this layer or
+query_lfx_lens: the committee tools answer seats. Meeting LISTS and one meeting's details:
 search_meetings and search_past_meetings. Meeting TOTALS over a period are in
 this layer on two models. OCCURRENCES (one row per meeting occurrence):
 meeting_occurrences (distinct occurrences held) and scheduled_meeting_minutes
@@ -361,8 +367,14 @@ account__account_name NULL (no account, or a stored account that does not
 resolve) and account__is_placeholder_account = true ('Individual - No Account');
 report both, and treat a company figure as a floor. The occurrences model
 carries no account: distinct meetings a company's people attended has no named
-metric — query_lfx_lens, labelled generated SQL. No standard metric covers meetings: compose them here with these
-names. TWO ROUTES, TWO DEFINITIONS. search_past_meetings returns a paged listing. count_lfx_resources provides meeting counts and search_past_meeting_participants with count_only=true provides participant RECORD counts — not people and not attendances, since one person can hold more than one record at one occurrence; its listing's people field is the de-duplicated people. Both count tools count what the caller's identity may see, the same visibility as LFX Self Serve, and say whether the count is complete; this layer's meeting models count every meeting in the warehouse with no per-caller visibility. The two differ by design and neither is wrong. Cite a tool count as 'meetings (or participant records) visible to you' and a layer figure as 'all meetings in the warehouse'; never reconcile one against the other; prefer the tools for a project's or committee's own meeting list, details and caller-visible counts, and the layer for totals over a period — occurrences, scheduled minutes, attendees, attendances — LF-wide or by foundation, project subtree, company (attendance only), committee type or meeting type. An unscoped long-window count can time out: scope by project or committee and read month windows. On participant records, an unknown date_field or date_field=start_time returns a silent 0: they carry no start_time; created_at is the record's creation, not the meeting's. For a meeting-date window use search_past_meeting_participants with a project or committee and date_from/date_to. The meeting tools take date_from and date_to, inclusive, with date-only values read as UTC day boundaries; the standard metrics say the same thing as start_date and end_date. Seats for an organisation come from get_org_committee_seats, complete for the scope and gated on the organisation grant; this layer carries no committee seats. The membership's contact of record is get_membership_key_contacts; the two can name different people.
+metric — query_lfx_lens, labelled generated SQL. The standard metrics
+meeting_attendance (by total, foundation, project, org, meeting_type,
+foundation_meeting_type) and meetings (by total, foundation, project,
+meeting_type, foundation_meeting_type) cover the recurring meeting totals and
+attendance — prefer them; compose here with these names for slices they lack
+(committee name, committee type, meeting name, invitee role or voting status,
+has_attendance, a project subtree below foundation level, or a two-way split
+they do not offer). TWO ROUTES, TWO DEFINITIONS. search_past_meetings returns a paged listing. count_lfx_resources provides meeting counts and search_past_meeting_participants with count_only=true provides participant RECORD counts — not people and not attendances, since one person can hold more than one record at one occurrence; its listing's people field is the de-duplicated people. Both count tools count what the caller's identity may see, the same visibility as LFX Self Serve, and say whether the count is complete; this layer's meeting models count every meeting in the warehouse with no per-caller visibility. The two differ by design and neither is wrong. Cite a tool count as 'meetings (or participant records) visible to you' and a layer figure as 'all meetings in the warehouse'; never reconcile one against the other; prefer the tools for a project's or committee's own meeting list, details and caller-visible counts, and the layer for totals over a period — occurrences, scheduled minutes, attendees, attendances — LF-wide or by foundation, project subtree, company (attendance only), committee type or meeting type. An unscoped long-window count can time out: scope by project or committee and read month windows. On participant records, an unknown date_field or date_field=start_time returns a silent 0: they carry no start_time; created_at is the record's creation, not the meeting's. For a meeting-date window use search_past_meeting_participants with a project or committee and date_from/date_to. The meeting tools take date_from and date_to, inclusive, with date-only values read as UTC day boundaries; the standard metrics say the same thing as start_date and end_date. Seats for an organisation come from get_org_committee_seats, complete for the scope and gated on the organisation grant; this layer carries no committee seats. The membership's contact of record is get_membership_key_contacts; the two can name different people.
 
 13. REGIONS. country__* follows the person; organization_lf_region etc. follow the org's HQ.
 
@@ -424,7 +436,8 @@ paying_member_organizations, membership_churn, contributors, contributions,
 contributing_organizations, participants, maintainers,
 maintainer_contributions, project_health,
 software_value, event_registrations, event_sponsorships, speakers,
-training_enrollments, certifications, social_mentions, social_reach; their
+training_enrollments, certifications, social_mentions, social_reach,
+meeting_attendance, meetings; their
 groupings (by) are in read_lfx_standard_metrics_guidance. by left out is the
 first listed, and the scope supplies the other axis (by=project with org =
 that company's projects; by=org with project = that project's companies).
@@ -607,6 +620,7 @@ Board-meeting attendance by foundation (recipe 12):
   group_by=project__foundation_slug,primary_key__effective_meeting_type
   order_by=-unique_attendees limit=20
   where={{ Dimension('primary_key__effective_meeting_type') }} = 'Board' AND {{ TimeDimension('metric_time','DAY') }} >= '2025-12-10' AND {{ TimeDimension('metric_time','DAY') }} <= '2026-12-09'
+  (One-call standard metric: metric=meeting_attendance by=foundation_meeting_type start_date=2025-12-10 end_date=2026-12-09)
 
 Board meetings held by foundation, quarter by quarter (recipe 12):
   metrics=meeting_occurrences,scheduled_meeting_minutes
@@ -619,6 +633,7 @@ CNCF meeting attendance by company and meeting type (recipe 12):
   group_by=account__top_parent_name,primary_key__effective_meeting_type
   order_by=-unique_attendees limit=50
   where={{ Dimension('project__foundation_slug') }} = 'cncf' AND {{ Dimension('primary_key__invitee_attended') }} = true AND {{ TimeDimension('metric_time','DAY') }} >= '2025-12-10' AND {{ TimeDimension('metric_time','DAY') }} <= '2026-12-09'
+  (For all meeting types by company, one-call standard metric: metric=meeting_attendance by=org project=cncf subsidiaries=combined start_date=2025-12-10 end_date=2026-12-09)
 
 CNCF member engagement scores by month (recipe 18):
   metrics=avg_board_meeting_attendance_engagement_score,avg_event_attendance_engagement_score,avg_mailing_list_contributions_engagement_score

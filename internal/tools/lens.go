@@ -43,7 +43,7 @@ func RegisterQueryLFXLens(server *mcp.Server) {
 
 Use this tool ONLY as a FALLBACK: switch here only when the semantic layer genuinely cannot express the question - after discovery, the read_lfx_semantic_layer_guidance recipes, and two differently-formulated queries have failed - or when a guidance document routes the question here directly (a cross-domain join; an org breakdown on a standard-metric family that rejects org: one query, as the guidance says). Zero rows or an unknown-name error is a discovery failure, not a reason to switch. Membership counts on any date or by year are the memberships standard metric (start_date/end_date/period), not this tool.
 
-Everything else - contributors, activities, memberships, events and sponsorships, registrations, education, maintainer rosters/counts/names, health, social listening (mentions, sentiment, reach) - is a standard metric first (query_lfx_standard_metrics; inventory in read_lfx_standard_metrics_guidance), then explore_lfx_semantic_layer + query_lfx_semantic_layer when no family fits. Meeting totals by meeting type or foundation, and attendance also by company: query_lfx_semantic_layer (guidance recipe 12). Committee/board rosters: the committee tools.
+Everything else - contributors, activities, memberships, events and sponsorships, registrations, education, maintainer rosters/counts/names, health, social listening (mentions, sentiment, reach), meetings and meeting attendance - is a standard metric first (query_lfx_standard_metrics; inventory in read_lfx_standard_metrics_guidance), then explore_lfx_semantic_layer + query_lfx_semantic_layer when no family fits (guidance recipe 12 for other meeting slices). Committee/board rosters: the committee tools.
 
 project_slugs is optional. Omit it for LF-wide questions: no project or foundation filter is applied. Pass exact slugs from search_projects to scope to them; several slugs are combined, so a JDF series plus its -fund parent, or a multi-foundation comparison, is one call. Unknown slugs are rejected. Every answer opens with the scope the caller gave.
 
@@ -68,7 +68,7 @@ Runs synchronously; wait 15-30 seconds without retrying. Returns <=200 rows; req
 // schema error instead of a silently rescoped answer.
 type QueryLFXLensArgs struct {
 	ProjectSlugs []string `json:"project_slugs,omitempty" jsonschema:"Optional. Exact project slugs from search_projects. Omit for LF-wide questions: no project or foundation filter is applied. Several slugs are combined (OR): a JDF series plus its -fund parent, or several foundations to compare, is one call. Unknown slugs are rejected before any query runs."`
-	Input        string   `json:"input" jsonschema:"Natural language question. Use for cross-domain joins and shapes no standard metric expresses; membership counts on any date or by year are the memberships standard metric, and the standard metrics already rank people (top contributors, top maintainers). Contributor, activity, membership, event, education, health and social listening questions belong to the semantic layer and its standard metrics - read read_lfx_semantic_layer_guidance before falling back here. Takes 15-30s. (required)"`
+	Input        string   `json:"input" jsonschema:"Natural language question. For cross-domain joins and shapes no standard metric expresses; membership counts on any date or by year are the memberships standard metric, and standard metrics already rank people (top contributors, top maintainers). Contributor, activity, membership, event, education, health, social listening and meeting questions belong to the semantic layer and its standard metrics - read read_lfx_semantic_layer_guidance before falling back. Takes 15-30s. (required)"`
 }
 
 // lensWorkflowAdditional is the additional_data the lens MCP workflow reads.
@@ -263,7 +263,7 @@ Names are entity__field with per-metric prefixes - copy qualified_names, never a
 
 const querySemanticLayerDescription = `If a standard metric answers the question (inventory: read_lfx_standard_metrics_guidance), call query_lfx_standard_metrics and do not explore first.
 
-Run governed metric queries: contributions, memberships, events, sponsorships, education, maintainers, health, engagement, meetings by meeting type, surveys, social listening, country/region. ALWAYS explore_lfx_semantic_layer first unless exact names are known; never guess.
+Run governed metric queries: contributions, memberships, events, sponsorships, education, maintainers, health, engagement, meetings, surveys, social listening, country/region. ALWAYS explore_lfx_semantic_layer first unless exact names are known; never guess.
 
 If you have not read read_lfx_semantic_layer_guidance yet this session, read it BEFORE querying; it also covers explore.
 

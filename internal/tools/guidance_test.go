@@ -665,7 +665,7 @@ func TestSemanticLayerGuidanceMaintainerSplitsAndRosterSources(t *testing.T) {
 		"never Board alone",
 		"the seats that represent the organization are Board seats and Voting Rep or Alternate Voting Rep seats on any committee",
 		"This layer has no committee metric",
-		"say which one you read",
+		"Never route a committee-seats question to this layer or query_lfx_lens: the committee tools answer seats",
 		"a contact carries an updated date",
 		"with its recorded term date where present, never its record stamp",
 		"a seat row carries a role or voting term date only where one is recorded",
@@ -748,20 +748,19 @@ func TestMeetingQuestionsRouteToTheSemanticLayer(t *testing.T) {
 	}
 
 	lens := listRegisteredTool(t, "query_lfx_lens", RegisterQueryLFXLens)
-	if !strings.Contains(lens.Description, "Meeting totals by meeting type or foundation, and attendance also by company: query_lfx_semantic_layer (guidance recipe 12).") {
-		t.Error("query_lfx_lens description must send meeting totals and attendance to query_lfx_semantic_layer")
+	if !strings.Contains(lens.Description, "guidance recipe 12 for other meeting slices") {
+		t.Error("query_lfx_lens description must point to guidance recipe 12 for meeting slices no family covers")
 	}
-	// No meeting reading may sit in the list handed to the standard metrics:
-	// no family covers meetings.
+	// Meetings and meeting attendance belong to the standard metrics first.
 	from := strings.Index(lens.Description, "Everything else")
 	to := strings.Index(lens.Description, "is a standard metric first")
 	if from < 0 || to < from {
 		t.Fatal("query_lfx_lens description lost its standard-metrics handoff")
 	}
-	if strings.Contains(strings.ToLower(lens.Description[from:to]), "meeting") {
-		t.Errorf("query_lfx_lens description lists a meeting reading as a standard metric: %q", lens.Description[from:to])
+	if !strings.Contains(lens.Description[from:to], "meetings and meeting attendance") {
+		t.Errorf("query_lfx_lens description does not list meetings and meeting attendance as a standard metric first: %q", lens.Description[from:to])
 	}
-	if !strings.Contains(querySemanticLayerDescription, "meetings by meeting type") {
+	if !strings.Contains(querySemanticLayerDescription, "engagement, meetings, surveys") {
 		t.Error("query_lfx_semantic_layer description must name meetings as a layer domain")
 	}
 	for name, desc := range map[string]string{
@@ -912,6 +911,77 @@ func TestCombinedFoldsAHierarchyNotTheResult(t *testing.T) {
 	for _, want := range []string{"the project columns leave the result", "the org columns leave the result"} {
 		if !strings.Contains(string(raw), want) || !strings.Contains(standardMetricsGuidance, want) {
 			t.Errorf("schema and guidance must both say %q", want)
+		}
+	}
+}
+
+// TestMeetingStandardMetricsGuidanceAndRouting pins the meeting_attendance and
+// meetings inventory rows, their trap sentences, the semantic-layer routing to
+// the families first (while keeping recipe 12 whole), and the removal of the
+// interim "No standard metric covers meetings" sentence and the two stale
+// committee-seats-to-lens sentences.
+func TestMeetingStandardMetricsGuidanceAndRouting(t *testing.T) {
+	sm := strings.Join(strings.Fields(standardMetricsGuidance), " ")
+	for _, want := range []string{
+		// Both inventory rows with their exact groupings and result columns.
+		"| meeting_attendance | window | total, foundation, project, org, meeting_type, foundation_meeting_type | Meeting attendance by meeting date | [foundation / project, project_name / account, parent_org / meeting_type / foundation, meeting_type,] unique_attendees, attendees_count, invited_count |",
+		"| meetings | window | total, foundation, project, meeting_type, foundation_meeting_type | Meeting occurrences held by meeting date | [foundation / project, project_name / meeting_type / foundation, meeting_type,] meeting_occurrences, scheduled_meeting_minutes |",
+		// Trap sentences, each stated where the other families state theirs.
+		"unique_attendees counts distinct people (LF user id, else e-mail; attendees with neither are omitted, so it is a floor; never sum rows)",
+		"attendees_count and invited_count count attendance records (one per person per occurrence, additive)",
+		"attended can exceed invited on a small slice because of walk-ins, so never present attended/invited as a share capped at 1",
+		"an occurrence shared by several projects is attributed to one project",
+		"by=org has a NULL account row (attendance with no matched account, placeholder accounts folded in), reported as unattributed, and a company figure is a floor",
+		"meeting_type reads the stored effective_meeting_type column (the meeting's own type, falling back to the committee's type when unset; values: Board, Legal, Maintainers, Marketing, None, Other, Technical, or NULL when unset on both; 'None' is an explicit opt-out value)",
+		"with a foundation root project and subprojects=combined, foundation folds away on by=foundation_meeting_type leaving meeting_type",
+		"a project scope below foundation level needs subprojects=excluded",
+		"each occurrence is counted once however many attended, including occurrences with invitees and no recorded attendee",
+		"scheduled_meeting_minutes sums scheduled length once per occurrence, not person-time (additive)",
+		"no org scope (rejects org; its model carries no account)",
+		// Contract, kinds, defaults, errors.
+		"social_mentions, social_reach, meetings) rejects org",
+		"meeting_attendance, meetings (meeting date)",
+		"the activity, event, training, social and meeting families",
+		"meeting_attendance or meetings with a project below foundation level and subprojects=combined, or subprojects=separate with by=project",
+	} {
+		if !strings.Contains(sm, want) {
+			t.Errorf("standard metric guidance missing %q", want)
+		}
+	}
+	// No attendance-rate column exists yet; nothing in standard-metrics guidance may advertise one.
+	if strings.Contains(strings.ToLower(sm), "attendance_rate") || strings.Contains(strings.ToLower(sm), "attendance rate") {
+		t.Error("standard metric guidance must not mention an attendance-rate column before it exists")
+	}
+
+	// Required grouping vocabulary on the tool's by parameter.
+	byDesc := schemaPropertyDescription(t, listStandardMetricsTool(t), "by")
+	for _, want := range []string{"meeting_type", "foundation_meeting_type"} {
+		if !strings.Contains(byDesc, want) {
+			t.Errorf("standardmetrics.by description missing %q", want)
+		}
+	}
+
+	sl := strings.Join(strings.Fields(semanticLayerGuidance), " ")
+	for _, want := range []string{
+		"Meeting totals and attendance by foundation, project, organisation or meeting type are standard metrics first (meeting_attendance and meetings via query_lfx_standard_metrics — inventory in read_lfx_standard_metrics_guidance).",
+		"The standard metrics meeting_attendance (by total, foundation, project, org, meeting_type, foundation_meeting_type) and meetings (by total, foundation, project, meeting_type, foundation_meeting_type) cover the recurring meeting totals and attendance — prefer them",
+		"social_mentions, social_reach, meeting_attendance, meetings; their groupings (by) are in read_lfx_standard_metrics_guidance",
+		"(One-call standard metric: metric=meeting_attendance by=foundation_meeting_type start_date=2025-12-10 end_date=2026-12-09)",
+		"(For all meeting types by company, one-call standard metric: metric=meeting_attendance by=org project=cncf subsidiaries=combined start_date=2025-12-10 end_date=2026-12-09)",
+		"Never route a committee-seats question to this layer or query_lfx_lens: the committee tools answer seats.",
+	} {
+		if !strings.Contains(sl, want) {
+			t.Errorf("semantic layer guidance missing %q", want)
+		}
+	}
+	for _, gone := range []string{
+		"No standard metric covers meetings",
+		"An open LF-wide ranking over every organisation is query_lfx_lens",
+		"The only warehouse reading of committee seats is query_lfx_lens",
+		"warehouse copy of the v1 committee records",
+	} {
+		if strings.Contains(sl, gone) {
+			t.Errorf("semantic layer guidance still carries removed text %q", gone)
 		}
 	}
 }

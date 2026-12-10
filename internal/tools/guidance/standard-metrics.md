@@ -77,7 +77,7 @@ Answer four questions, then call once.
    contributors by=org; top projects likewise by=project.
 2. WHICH SCOPE? project, org, both, or neither for an LF-wide figure. A
    family whose model carries no account (project_health, software_value,
-   social_mentions, social_reach) rejects org.
+   social_mentions, social_reach, meetings) rejects org.
 3. WHAT DOES THE NAME COVER? Two switches, and their defaults differ on
    purpose — a subsidiary is a different company ("Red Hat" means Red Hat),
    a subproject is part of its project ("CNCF" means all of CNCF).
@@ -105,7 +105,7 @@ contributors, contributions, contributing_organizations, participants,
 maintainer_contributions (activity date), event_registrations,
 event_sponsorships, speakers (the EVENT's start date), training_enrollments,
 certifications (enrollment date), social_mentions, social_reach (mention
-date).
+date), meeting_attendance, meetings (meeting date).
 
 - "Contributions per month this year" → contributions, start_date=<1 Jan>,
   period=month. Each row is one month; the last one is month-to-date.
@@ -140,7 +140,7 @@ date).
 end_date defaults to today (UTC); an explicit future end_date is honoured
 and flagged includes_future_dated. start_date defaults to the family's
 window: the trailing 365 days before end_date on the activity, event,
-training and social families; all history on new_members, membership_churn
+training, social and meeting families; all history on new_members, membership_churn
 and the new_/lost_member_organizations families; the trailing year on any
 day or week series. A month,
 quarter or year series on an at-date family with no start_date runs from
@@ -231,6 +231,8 @@ series adds `period` in front; an at-date series adds `period_end` too.
 | certifications | window | total, org | Completed certifications by enrollment date | [account, parent_org,] total_certifications | Additive; counted at enrollment time; the edX branch has no account and sits in the NULL account row with the placeholder learners |
 | social_mentions | window | total, project, network, sentiment | Social listening mentions, distinct authors and sentiment by mention date | [project, project_name / network / sentiment,] social_listening_mentions, social_listening_unique_authors, social_listening_positive_mentions, social_listening_negative_mentions | Mention counts are additive; unique_authors is a distinct count; neutral or unknown sentiment is in neither positive nor negative; no org scope |
 | social_reach | window | total, project | Potential reach of the mentions by mention date | [project, project_name,] social_listening_total_author_followers, social_listening_avg_author_followers | The sum counts a prolific author once per mention; the average is per mention; NULL follower counts excluded; no org scope |
+| meeting_attendance | window | total, foundation, project, org, meeting_type, foundation_meeting_type | Meeting attendance by meeting date | [foundation / project, project_name / account, parent_org / meeting_type / foundation, meeting_type,] unique_attendees, attendees_count, invited_count | unique_attendees counts distinct people (LF user id, else e-mail; attendees with neither are omitted, so it is a floor; never sum rows); attendees_count and invited_count count attendance records (one per person per occurrence, additive); attended can exceed invited on a small slice because of walk-ins, so never present attended/invited as a share capped at 1; an occurrence shared by several projects is attributed to one project; by=org has a NULL account row (attendance with no matched account, placeholder accounts folded in), reported as unattributed, and a company figure is a floor; meeting_type reads the stored effective_meeting_type column (the meeting's own type, falling back to the committee's type when unset; values: Board, Legal, Maintainers, Marketing, None, Other, Technical, or NULL when unset on both; 'None' is an explicit opt-out value); with a foundation root project and subprojects=combined, foundation folds away on by=foundation_meeting_type leaving meeting_type; a project scope below foundation level needs subprojects=excluded |
+| meetings | window | total, foundation, project, meeting_type, foundation_meeting_type | Meeting occurrences held by meeting date | [foundation / project, project_name / meeting_type / foundation, meeting_type,] meeting_occurrences, scheduled_meeting_minutes | each occurrence is counted once however many attended, including occurrences with invitees and no recorded attendee; scheduled_meeting_minutes sums scheduled length once per occurrence, not person-time (additive); an occurrence shared by several projects is attributed to one project; meeting_type reads the stored effective_meeting_type column (as on meeting_attendance); a project scope below foundation level needs subprojects=excluded; no org scope (rejects org; its model carries no account) |
 
 ## Organizations: account and parent_org
 
@@ -392,7 +394,7 @@ member organizations across the LF today", and the offer of memberships
   as one figure, because a rollup was asked for; absent that, start from
   excluded. by=org with subsidiaries=separate for the table with parent_org.
 - A family that rejects org (project_health, software_value, the social
-  families) with an org breakdown still wanted: say the rejection,
+  families, meetings) with an org breakdown still wanted: say the rejection,
   then ONE lens query whose filter mirrors the family's stated definition
   (the inventory row's status and source conditions), labelled as generated
   SQL; never several differently phrased attempts. Decide the lens query's
@@ -425,6 +427,11 @@ member organizations across the LF today", and the offer of memberships
   KubeCon. This surface gives one row per edition, never a distinct
   headcount across editions. There is
   no event filter: by=event and a window is how one event is isolated.
+- Meeting attendance by foundation and meeting type: meeting_attendance,
+  by=foundation_meeting_type, start_date=2025-01-01, end_date=2025-12-31 →
+  one row per foundation and effective meeting type; for meetings held and
+  scheduled minutes, meetings with the same by and window. For a project below
+  foundation level, pass subprojects=excluded.
 - A rejection: memberships, start_date=2020-01-01 → "start_date needs period
   for an at-date metric; the state on a single day is end_date alone" — add
   period=year for the series, or drop start_date for one day.
@@ -439,6 +446,11 @@ not retry the same one.
 - new_member_organizations with a project below foundation level and
   combined: "first-membership is defined for a single project or for a whole
   foundation" — the message names the two ways out.
+- meeting_attendance or meetings with a project below foundation level and
+  subprojects=combined, or subprojects=separate with by=project: rejected
+  because a project subtree needs a warehouse statement this release does not
+  carry — use subprojects=excluded for that project alone, or the semantic
+  layer's subtree form.
 - start_date without period on an at-date family; an end_date other than
   today on maintainers without period; period on a family and grouping
   with no series yet.

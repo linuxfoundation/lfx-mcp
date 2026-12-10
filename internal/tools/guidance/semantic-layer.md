@@ -555,7 +555,7 @@ is_member, membership_tier, membership_status) and metric_time at MONTH grain:
 filter with {{ TimeDimension('metric_time','MONTH') }} and group by
 metric_time__month. A DAY filter is refused as not matching any available
 group-by item, and project__foundation_slug and the account entity are not on
-these metrics, and rows dated in future months exist: bound the window at both
+these metrics. Rows dated in future months exist: bound the window at both
 ends. They are averages: never sum them, or average them again,
 across months or organisations; group by what the question compares.
 

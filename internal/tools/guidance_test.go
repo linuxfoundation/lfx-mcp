@@ -679,8 +679,10 @@ func TestSemanticLayerGuidanceMaintainerSplitsAndRosterSources(t *testing.T) {
 	}
 }
 
-// TestMeetingQuestionsRouteToTheSemanticLayer pins where meeting questions by
-// committee type, foundation or company go: the semantic layer, never the lens.
+// TestMeetingQuestionsRouteToTheSemanticLayer pins where meeting questions go:
+// totals by meeting type or foundation, and attendance by company, to the
+// semantic layer; named attendees to search_past_meeting_participants and
+// distinct meetings a company's people attended to query_lfx_lens.
 // Clients sent them to query_lfx_lens because no description named meetings as
 // a layer domain and the lens description called meeting totals a standard
 // metric, which no family covers. It also pins the two discovery traps the same
@@ -700,9 +702,9 @@ func TestMeetingQuestionsRouteToTheSemanticLayer(t *testing.T) {
 		"Engagement scores: recipe 18.",
 		// Recipe 12: which dimension says what kind of meeting it was.
 		"Board meetings are effective_meeting_type = 'Board', never committee_type = 'Board', which is the committee's bucket",
-		"an explicit 'None' never counts as Board",
+		"The kind of meeting is primary_key__effective_meeting_type on attendance and meeting_and_occurrence_id__effective_meeting_type on occurrences: the meeting's own type where it is set, else its committee's, and an explicit 'None' never counts as Board",
+		"18. ENGAGEMENT SCORES. avg_monthly_engagement_score and the avg_*_engagement_score metrics",
 		// Recipe 18: grain, dimensions, the refusal and what is not there.
-		"18. ENGAGEMENT SCORES.",
 		"the others list_metrics('engagement') returns",
 		"Their only dimensions are account_project_month_id__* (account_name, project_slug, project_name, is_member, membership_tier, membership_status) and metric_time at MONTH grain",
 		"filter with {{ TimeDimension('metric_time','MONTH') }} and group by metric_time__month",
@@ -738,7 +740,7 @@ func TestMeetingQuestionsRouteToTheSemanticLayer(t *testing.T) {
 			"  metrics=avg_board_meeting_attendance_engagement_score,avg_event_attendance_engagement_score,avg_mailing_list_contributions_engagement_score\n" +
 			"  group_by=account_project_month_id__account_name,metric_time__month\n" +
 			"  order_by=-metric_time__month,account_project_month_id__account_name limit=50\n" +
-			"  where={{ Dimension('account_project_month_id__is_member') }} = true AND {{ Dimension('account_project_month_id__project_slug') }} = 'cncf' AND {{ TimeDimension('metric_time','MONTH') }} >= ",
+			"  where={{ Dimension('account_project_month_id__is_member') }} = true AND {{ Dimension('account_project_month_id__project_slug') }} = 'cncf' AND {{ TimeDimension('metric_time','MONTH') }} >= '2026-09-01' AND {{ TimeDimension('metric_time','MONTH') }} <= '2026-11-01'\n",
 	} {
 		if !strings.Contains(semanticLayerGuidance, want) {
 			t.Errorf("semantic layer guidance missing worked example %q", want)

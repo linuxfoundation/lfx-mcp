@@ -304,17 +304,26 @@ func TestNewServer_LensToolsAreStaffOnly(t *testing.T) {
 	}
 
 	// Both social listening tools must list identically under committee and
-	// group terminology modes, and stay absent for non-staff callers in both.
+	// group terminology modes, and stay absent for non-staff and API-key
+	// callers in both.
+	apiKey := &auth.TokenInfo{
+		Scopes: []string{tools.ScopeRead, tools.ScopeManage},
+		Extra:  map[string]any{lfxauth.APIKeyAuthExtraKey: true},
+	}
 	socialTools := []string{"search_social_listening_mentions", "get_social_listening_analytics"}
 	committeeMode := listedToolJSONForConfig(t, Config{Tools: socialTools}, staff)
 	groupMode := listedToolJSONForConfig(t, Config{Tools: socialTools, CommitteesAsGroups: true}, staff)
 	readerGroupMode := listedToolsForConfig(t, Config{Tools: socialTools, CommitteesAsGroups: true}, reader)
+	apiKeyGroupMode := listedToolsForConfig(t, Config{Tools: socialTools, CommitteesAsGroups: true}, apiKey)
 	for _, name := range socialTools {
 		if committeeMode[name] == "" || committeeMode[name] != groupMode[name] {
 			t.Errorf("%s must list identically in both terminology modes", name)
 		}
 		if readerGroupMode[name] {
 			t.Errorf("%s must stay absent for a non-staff reader in group mode", name)
+		}
+		if apiKeyGroupMode[name] {
+			t.Errorf("%s must stay absent for an API-key caller in group mode", name)
 		}
 	}
 }

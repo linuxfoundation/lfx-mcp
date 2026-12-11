@@ -438,7 +438,7 @@ func TestCriticalGuidanceSurvivesSchemaCompaction(t *testing.T) {
 				// The family names tell a caller whether this tool covers
 				// its question at all, so the whole inventory is pinned:
 				// on the description AND on the required metric parameter.
-				{"STANDARD METRICS memberships, member_organizations, new_members, new_member_organizations, lost_member_organizations, paying_member_organizations, membership_churn, contributors, contributions, contributing_organizations, participants, maintainers, maintainer_contributions, project_health, software_value, event_registrations, event_sponsorships, speakers, training_enrollments, certifications, social_mentions, social_reach, meeting_attendance, meetings.", "the family inventory reaches the model only here"},
+				{"STANDARD METRICS memberships, member_organizations, new_members, new_member_organizations, lost_member_organizations, paying_member_organizations, membership_churn, contributors, contributions, contributing_organizations, participants, maintainers, maintainer_contributions, project_health, software_value, event_registrations, event_sponsorships, speakers, training_enrollments, certifications, meeting_attendance, meetings.", "the family inventory reaches the model only here"},
 				{"search_projects", "project takes the stored slug; an everyday name silently misses"},
 				{"search_b2b_orgs", "org takes the stored legal name; a short name silently misses"},
 				{"never pass a name they have not returned", "a guessed literal is a confident wrong answer, not an error"},
@@ -508,6 +508,8 @@ func TestEveryClientTextSaysTlfIsNotTheLFWideScope(t *testing.T) {
 	}{
 		{"query_lfx_semantic_layer", RegisterQuerySemanticLayer},
 		{"query_lfx_standard_metrics", RegisterStandardMetrics},
+		{"search_social_listening_mentions", RegisterSearchSocialListeningMentions},
+		{"get_social_listening_analytics", RegisterGetSocialListeningAnalytics},
 		{"search_projects", RegisterSearchProjects},
 	} {
 		tool := listRegisteredTool(t, tc.name, tc.register)
@@ -1283,8 +1285,11 @@ func TestQueryLFXLensDoesNotClaimMemberships(t *testing.T) {
 	if strings.Contains(input, "Always use for memberships") {
 		t.Errorf("query_lfx_lens input schema still claims memberships: %q", input)
 	}
-	if !strings.Contains(input, "membership, event, education, health, social listening and meeting questions belong to the semantic layer") {
+	if !strings.Contains(input, "membership, event, education, health and meeting questions belong to the semantic layer") {
 		t.Errorf("query_lfx_lens input schema should redirect memberships: %q", input)
+	}
+	if !strings.Contains(input, "search_social_listening_mentions") || !strings.Contains(input, "get_social_listening_analytics") {
+		t.Errorf("query_lfx_lens input schema should redirect social listening: %q", input)
 	}
 }
 

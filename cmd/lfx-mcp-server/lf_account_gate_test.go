@@ -139,7 +139,7 @@ func TestNewServer_LFAccountToolsChangeNoOtherListing(t *testing.T) {
 // TestNewServer_StaffOnlyToolsExcludeTheStaffClaimOnlyTools keeps the two
 // lists apart: a name in both would be asserted listed for a machine account
 // by TestNewServer_LensToolsAreStaffOnly_MachineAccounts and absent for it
-// here. staffOnlyTools keeps its six names.
+// here. staffOnlyTools keeps the Lens-backed tools and their guidance only.
 func TestNewServer_StaffOnlyToolsExcludeTheStaffClaimOnlyTools(t *testing.T) {
 	for _, name := range staffClaimOnlyTools {
 		if slices.Contains(staffOnlyTools, name) {
@@ -148,7 +148,8 @@ func TestNewServer_StaffOnlyToolsExcludeTheStaffClaimOnlyTools(t *testing.T) {
 	}
 	wantStaffOnly := []string{
 		"query_lfx_lens", "explore_lfx_semantic_layer", "query_lfx_semantic_layer",
-		"query_lfx_standard_metrics", "read_lfx_semantic_layer_guidance", "read_lfx_standard_metrics_guidance",
+		"query_lfx_standard_metrics", "search_social_listening_mentions", "get_social_listening_analytics",
+		"read_lfx_semantic_layer_guidance", "read_lfx_standard_metrics_guidance",
 	}
 	if !reflect.DeepEqual(staffOnlyTools, wantStaffOnly) {
 		t.Errorf("staffOnlyTools:\n got %v\nwant %v", staffOnlyTools, wantStaffOnly)

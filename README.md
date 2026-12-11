@@ -391,6 +391,8 @@ These tools are available only to Linux Foundation staff; they do not appear in 
 | `explore_lfx_semantic_layer` | Discover Insights metrics and the dimensions available to them                                        |
 | `query_lfx_semantic_layer`   | Run a metric query against the Insights Semantic Layer (filter, group, rank, trend)                   |
 | `query_lfx_standard_metrics` | Run a governed standard metric over LFX data, scoped by project, organization and dates |
+| `search_social_listening_mentions` | Search, filter and read social listening posts/mentions across social media and community sources, including full post text |
+| `get_social_listening_analytics` | Run social listening analytics: mention counts, sentiment trends and top-N leaderboards by project, platform, author, keyword or AI tag |
 | `read_lfx_semantic_layer_guidance` | Read the agent guidance for the semantic layer and lens tools (routing, query syntax, scoping, recipes) |
 | `read_lfx_standard_metrics_guidance` | Read the agent guidance for the standard metrics (inventory, scoping, how to read results) |
 

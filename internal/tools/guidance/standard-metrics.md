@@ -77,7 +77,7 @@ Answer four questions, then call once.
    contributors by=org; top projects likewise by=project.
 2. WHICH SCOPE? project, org, both, or neither for an LF-wide figure. A
    family whose model carries no account (project_health, software_value,
-   social_mentions, social_reach, meetings) rejects org.
+   meetings) rejects org.
 3. WHAT DOES THE NAME COVER? Two switches, and their defaults differ on
    purpose — a subsidiary is a different company ("Red Hat" means Red Hat),
    a subproject is part of its project ("CNCF" means all of CNCF).
@@ -104,8 +104,7 @@ WINDOW: new_members (install date), membership_churn (churn date),
 contributors, contributions, contributing_organizations, participants,
 maintainer_contributions (activity date), event_registrations,
 event_sponsorships, speakers (the EVENT's start date), training_enrollments,
-certifications (enrollment date), social_mentions, social_reach (mention
-date), meeting_attendance, meetings (meeting date).
+certifications (enrollment date), meeting_attendance, meetings (meeting date).
 
 - "Contributions per month this year" → contributions, start_date=<1 Jan>,
   period=month. Each row is one month; the last one is month-to-date.
@@ -140,7 +139,7 @@ date), meeting_attendance, meetings (meeting date).
 end_date defaults to today (UTC); an explicit future end_date is honoured
 and flagged includes_future_dated. start_date defaults to the family's
 window: the trailing 365 days before end_date on the activity, event,
-training, social and meeting families; all history on new_members, membership_churn
+training and meeting families; all history on new_members, membership_churn
 and the new_/lost_member_organizations families; the trailing year on any
 day or week series. A month,
 quarter or year series on an at-date family with no start_date runs from
@@ -204,6 +203,11 @@ then separate. Never derive one from the other: distinct counts do not sum.
 
 ## Inventory
 
+Social listening (mentions, sentiment, reach, keywords, AI tags and reading
+posts) is served by dedicated tools: get_social_listening_analytics (counts,
+trends, rankings) and search_social_listening_mentions (individual posts,
+full-text search, full bodies).
+
 Result columns are given in the vocabulary the results come back in. A
 series adds `period` in front; an at-date series adds `period_end` too.
 
@@ -229,8 +233,6 @@ series adds `period` in front; an at-date series adds `period_end` too.
 | speakers | window | total, event, org | Accepted speakers of events starting in the window | [event / account, parent_org,] total_speakers | Distinct people with an Accepted speaker status (Sessionize proposals accepted, Bevy listed speakers); rejected and in-review proposals are excluded, so an ad hoc count over all statuses reads higher; by=org is the speaker's account as resolved from the proposal; a large share resolves to none and sits in the NULL account row; this counts PEOPLE, not sessions — there is no talks family; talks by title are a semantic-layer query (TALKS BY TOPIC in the semantic-layer guidance), reported as a floor |
 | training_enrollments | window | total, org, course | Enrollments and enrolled users by enrollment date | [account, parent_org / course,] total_enrollments, total_enrolled_users | Platform data only (TI + edX), so lifetime totals read below the official trained figure; the edX branch carries no account and sits in the NULL account row with the placeholder learners; enrolled users is a distinct count |
 | certifications | window | total, org | Completed certifications by enrollment date | [account, parent_org,] total_certifications | Additive; counted at enrollment time; the edX branch has no account and sits in the NULL account row with the placeholder learners |
-| social_mentions | window | total, project, network, sentiment | Social listening mentions, distinct authors and sentiment by mention date | [project, project_name / network / sentiment,] social_listening_mentions, social_listening_unique_authors, social_listening_positive_mentions, social_listening_negative_mentions | Mention counts are additive; unique_authors is a distinct count; neutral or unknown sentiment is in neither positive nor negative; no org scope |
-| social_reach | window | total, project | Potential reach of the mentions by mention date | [project, project_name,] social_listening_total_author_followers, social_listening_avg_author_followers | The sum counts a prolific author once per mention; the average is per mention; NULL follower counts excluded; no org scope |
 | meeting_attendance | window | total, foundation, project, org, meeting_type, foundation_meeting_type | Meeting attendance by meeting date | [foundation / project, project_name / account, parent_org / meeting_type / foundation, meeting_type,] unique_attendees, attendees_count, invited_count | unique_attendees counts distinct people (LF user id, else e-mail; attendees with neither are omitted, so it is a floor; never sum rows); attendees_count and invited_count count attendance records (one per person per occurrence, additive); attended can exceed invited on a small slice because of walk-ins, so never present attended/invited as a share capped at 1; an occurrence shared by several projects is attributed to one project; by=org has a NULL account row (attendance with no matched account, placeholder accounts folded in), reported as unattributed, and a company figure is a floor; meeting_type reads the stored effective_meeting_type column (the meeting's own type, falling back to the committee's type when unset; values: Board, Legal, Maintainers, Marketing, None, Other, Technical, or NULL when unset on both; 'None' is an explicit opt-out value); with a foundation root project and subprojects=combined, foundation folds away on by=foundation_meeting_type leaving meeting_type; a project scope below foundation level needs subprojects=excluded |
 | meetings | window | total, foundation, project, meeting_type, foundation_meeting_type | Meeting occurrences held by meeting date | [foundation / project, project_name / meeting_type / foundation, meeting_type,] meeting_occurrences, scheduled_meeting_minutes | each occurrence is counted once however many attended, including occurrences with invitees and no recorded attendee; scheduled_meeting_minutes sums scheduled length once per occurrence, not person-time (additive); an occurrence shared by several projects is attributed to one project; meeting_type reads the stored effective_meeting_type column (as on meeting_attendance); a project scope below foundation level needs subprojects=excluded; no org scope (rejects org; its model carries no account) |
 
@@ -393,8 +395,7 @@ member organizations across the LF today", and the offer of memberships
   Machines Corporation, subsidiaries=combined → IBM and everything under it
   as one figure, because a rollup was asked for; absent that, start from
   excluded. by=org with subsidiaries=separate for the table with parent_org.
-- A family that rejects org (project_health, software_value, the social
-  families, meetings) with an org breakdown still wanted: say the rejection,
+- A family that rejects org (project_health, software_value, meetings) with an org breakdown still wanted: say the rejection,
   then ONE lens query whose filter mirrors the family's stated definition
   (the inventory row's status and source conditions), labelled as generated
   SQL; never several differently phrased attempts. Decide the lens query's

@@ -46,7 +46,7 @@ var standardMetricParameters = []string{
 }
 
 // standardMetricNames is the whole inventory, in the order the guidance lists
-// it: the lens registry exposes exactly these twenty-four families (each with
+// it: this surface exposes exactly these twenty-two families (each with
 // its own groupings under by), so this list is what the routing surface must
 // name — no more, and none of them missing.
 var standardMetricNames = []string{
@@ -70,8 +70,6 @@ var standardMetricNames = []string{
 	"speakers",
 	"training_enrollments",
 	"certifications",
-	"social_mentions",
-	"social_reach",
 	"meeting_attendance",
 	"meetings",
 }
@@ -101,8 +99,6 @@ var standardMetricKinds = map[string]string{
 	"speakers":                    "window",
 	"training_enrollments":        "window",
 	"certifications":              "window",
-	"social_mentions":             "window",
-	"social_reach":                "window",
 	"meeting_attendance":          "window",
 	"meetings":                    "window",
 }
@@ -133,8 +129,6 @@ var standardMetricGroupings = map[string]string{
 	"speakers":                    "total, event, org",
 	"training_enrollments":        "total, org, course",
 	"certifications":              "total, org",
-	"social_mentions":             "total, project, network, sentiment",
-	"social_reach":                "total, project",
 	"meeting_attendance":          "total, foundation, project, org, meeting_type, foundation_meeting_type",
 	"meetings":                    "total, foundation, project, meeting_type, foundation_meeting_type",
 }

@@ -108,6 +108,8 @@ var staffOnlyTools = []string{
 	"explore_lfx_semantic_layer",
 	"query_lfx_semantic_layer",
 	"query_lfx_standard_metrics",
+	"search_social_listening_mentions",
+	"get_social_listening_analytics",
 	"read_lfx_semantic_layer_guidance",
 	"read_lfx_standard_metrics_guidance",
 }
@@ -140,7 +142,8 @@ var nonPeopleTools = []string{
 	"find_discord_user", "check_discord_user_role",
 	// Staff-only Lens tools: registered for isStaff callers only.
 	"query_lfx_lens", "explore_lfx_semantic_layer", "query_lfx_semantic_layer",
-	"query_lfx_standard_metrics", "read_lfx_semantic_layer_guidance", "read_lfx_standard_metrics_guidance",
+	"query_lfx_standard_metrics", "search_social_listening_mentions", "get_social_listening_analytics",
+	"read_lfx_semantic_layer_guidance", "read_lfx_standard_metrics_guidance",
 	// LF account lookup: registered only for staff-claim callers
 	// (tools.IsStaffClaimCaller), who all have the full view, so the people
 	// rule has no caller to narrow it for.
@@ -297,6 +300,21 @@ func TestNewServer_LensToolsAreStaffOnly(t *testing.T) {
 		}
 		if !forStaff[name] {
 			t.Errorf("%s is not listed for a staff reader", name)
+		}
+	}
+
+	// Both social listening tools must list identically under committee and
+	// group terminology modes, and stay absent for non-staff callers in both.
+	socialTools := []string{"search_social_listening_mentions", "get_social_listening_analytics"}
+	committeeMode := listedToolJSONForConfig(t, Config{Tools: socialTools}, staff)
+	groupMode := listedToolJSONForConfig(t, Config{Tools: socialTools, CommitteesAsGroups: true}, staff)
+	readerGroupMode := listedToolsForConfig(t, Config{Tools: socialTools, CommitteesAsGroups: true}, reader)
+	for _, name := range socialTools {
+		if committeeMode[name] == "" || committeeMode[name] != groupMode[name] {
+			t.Errorf("%s must list identically in both terminology modes", name)
+		}
+		if readerGroupMode[name] {
+			t.Errorf("%s must stay absent for a non-staff reader in group mode", name)
 		}
 	}
 }

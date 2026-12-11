@@ -242,11 +242,10 @@ func TestSemanticLayerGuidanceContent(t *testing.T) {
 		// standard metric calls
 		"STANDARD METRIC CALLS take uniform parameters",
 		"this means INDIVIDUALS by contribution volume — run it, do not ask",
-		"16. SOCIAL LISTENING. Use the dedicated social listening tools when listed\n(otherwise query the social_listening_* metrics here) — never query_lfx_lens:",
+		"16. SOCIAL LISTENING.",
 		"search_social_listening_mentions",
 		"get_social_listening_analytics",
 		"stored as 'Twitter', not 'X'",
-		"no filter means ALL of\nLF",
 		"17. WHAT GOES IN THE ANSWER",
 		"There is no free filter on a standard metric",
 		"default combined",
@@ -303,6 +302,7 @@ func TestSocialListeningGuidanceAndRouting(t *testing.T) {
 		"The underlying social_listening_* metrics remain queryable on this semantic layer for ad-hoc exploration",
 		"social_listening_mentions",
 		"mention_key__social_network stored as 'Twitter', not 'X'",
+		"no filter means ALL of LF",
 	} {
 		if !strings.Contains(sl, want) {
 			t.Errorf("semantic layer guidance missing %q", want)

@@ -13,6 +13,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -316,6 +317,9 @@ func TestNewServer_LensToolsAreStaffOnly(t *testing.T) {
 	readerGroupMode := listedToolsForConfig(t, Config{Tools: socialTools, CommitteesAsGroups: true}, reader)
 	apiKeyGroupMode := listedToolsForConfig(t, Config{Tools: socialTools, CommitteesAsGroups: true}, apiKey)
 	for _, name := range socialTools {
+		if slices.Contains(defaultTools, name) {
+			t.Errorf("%s must stay opt-in (absent from defaultTools)", name)
+		}
 		if committeeMode[name] == "" || committeeMode[name] != groupMode[name] {
 			t.Errorf("%s must list identically in both terminology modes", name)
 		}

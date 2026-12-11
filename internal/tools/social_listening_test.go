@@ -263,7 +263,23 @@ func TestSearchSocialListeningMentions_WireContractFormattingAndErrors(t *testin
 		t.Errorf("mentions 400 text = %q, want %q", got, want400)
 	}
 
-	// 5. Upstream 500 non-JSON body surfaces verbatim with status and IsError=true.
+	// 5. Upstream 400 object-with-candidates detail (unknown project) renders cleanly.
+	status = http.StatusBadRequest
+	respBody = `{"detail":{"message":"no project with slug 'aswff'","candidates":[{"slug":"aswf","name":"ASWF"}]}}`
+	errProj, _, err := handleSearchSocialListeningMentions(context.Background(), nil, SearchSocialListeningMentionsArgs{
+		Project: "aswff",
+	})
+	if err != nil {
+		t.Fatalf("unexpected Go error on mentions project guard 400: %v", err)
+	}
+	if !errProj.IsError {
+		t.Fatal("expected IsError=true on mentions project guard 400")
+	}
+	if got := resultText(t, errProj); !strings.HasPrefix(got, "no project with slug 'aswff':\n") || !strings.Contains(got, `"slug": "aswf"`) {
+		t.Errorf("unexpected mentions project guard rendering:\n%s", got)
+	}
+
+	// 6. Upstream 500 non-JSON body surfaces verbatim with status and IsError=true.
 	status = http.StatusInternalServerError
 	respBody = "upstream warehouse unavailable"
 	err500, _, err := handleSearchSocialListeningMentions(context.Background(), nil, SearchSocialListeningMentionsArgs{})
@@ -276,6 +292,17 @@ func TestSearchSocialListeningMentions_WireContractFormattingAndErrors(t *testin
 	const want500 = "Error (HTTP 500): upstream warehouse unavailable"
 	if got := resultText(t, err500); got != want500 {
 		t.Errorf("mentions 500 text = %q, want %q", got, want500)
+	}
+
+	// 7. Upstream 200 without a "data" key falls back cleanly without error.
+	status = http.StatusOK
+	respBody = `{"applied":{}}`
+	noDataRes, _, err := handleSearchSocialListeningMentions(context.Background(), nil, SearchSocialListeningMentionsArgs{})
+	if err != nil || noDataRes.IsError {
+		t.Fatalf("200 without data failed: err=%v res=%v", err, noDataRes)
+	}
+	if got := resultText(t, noDataRes); !strings.Contains(got, `"applied"`) {
+		t.Errorf("expected applied in 200-without-data mentions output, got:\n%s", got)
 	}
 }
 
@@ -426,5 +453,42 @@ func TestGetSocialListeningAnalytics_WireContractFormattingAndErrors(t *testing.
 	const want500 = "Error (HTTP 500): gateway error"
 	if got := resultText(t, err500); got != want500 {
 		t.Errorf("analytics 500 text = %q, want %q", got, want500)
+	}
+
+	// 7. Upstream 200 without a "data" key falls back cleanly without error.
+	status = http.StatusOK
+	respBody = `{"applied":{}}`
+	noDataRes, _, err := handleGetSocialListeningAnalytics(context.Background(), nil, GetSocialListeningAnalyticsArgs{})
+	if err != nil || noDataRes.IsError {
+		t.Fatalf("200 without data failed: err=%v res=%v", err, noDataRes)
+	}
+	if got := resultText(t, noDataRes); !strings.Contains(got, `"applied"`) {
+		t.Errorf("expected applied in 200-without-data analytics output, got:\n%s", got)
+	}
+}
+
+func TestSocialListening_TransportFailureReturnsGoErrorWithLabel(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusOK)
+	}))
+	srvURL := srv.URL
+	srv.Close()
+
+	client, err := serviceapi.NewClient(serviceapi.Config{
+		BaseURL:     srvURL,
+		TokenSource: stubTokenSource{},
+	})
+	if err != nil {
+		t.Fatalf("new client: %v", err)
+	}
+	prev := lensConfig
+	SetLensConfig(&LensConfig{ServiceClient: client})
+	t.Cleanup(func() { SetLensConfig(prev) })
+
+	if _, _, err := handleSearchSocialListeningMentions(context.Background(), nil, SearchSocialListeningMentionsArgs{}); err == nil || !strings.Contains(err.Error(), "social listening mentions call failed:") {
+		t.Errorf("mentions transport err = %v, want label %q", err, "social listening mentions call failed:")
+	}
+	if _, _, err := handleGetSocialListeningAnalytics(context.Background(), nil, GetSocialListeningAnalyticsArgs{}); err == nil || !strings.Contains(err.Error(), "social listening analytics call failed:") {
+		t.Errorf("analytics transport err = %v, want label %q", err, "social listening analytics call failed:")
 	}
 }

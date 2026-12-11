@@ -1114,6 +1114,14 @@ func newServer(cfg Config, serviceName string, callerToken *auth.TokenInfo) *mcp
 	if enabledTools["query_lfx_standard_metrics"] && canRead && isStaff {
 		tools.RegisterStandardMetrics(server)
 	}
+	// Not in defaultTools: backed by Lens's /lfx-lens/social-listening/*
+	// endpoints, so prod enables them by name once those endpoints are live.
+	if enabledTools["search_social_listening_mentions"] && canRead && isStaff {
+		tools.RegisterSearchSocialListeningMentions(server)
+	}
+	if enabledTools["get_social_listening_analytics"] && canRead && isStaff {
+		tools.RegisterGetSocialListeningAnalytics(server)
+	}
 	// Guidance tools carry the query doctrine as tool results (no byte budget)
 	// and are gated exactly like the tools they document — staff-only, one
 	// name per audience so a deployment enables exactly the guidance its

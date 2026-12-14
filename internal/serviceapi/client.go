@@ -212,7 +212,16 @@ type serviceDebugTransport struct {
 
 // RoundTrip implements http.RoundTripper.
 func (dt *serviceDebugTransport) RoundTrip(req *http.Request) (*http.Response, error) {
-	reqDump, err := httputil.DumpRequestOut(req, true)
+	// Bearer tokens can be a signed-in user's exchanged token, which a log
+	// reader could replay until it expires, so only a clone with the header
+	// redacted is dumped. The clone shares req's body; DumpRequestOut drains
+	// it and leaves the clone holding a fresh copy, which req takes back.
+	redacted := req.Clone(req.Context())
+	if redacted.Header.Get("Authorization") != "" {
+		redacted.Header.Set("Authorization", "[REDACTED]")
+	}
+	reqDump, err := httputil.DumpRequestOut(redacted, true)
+	req.Body = redacted.Body
 	if err != nil {
 		dt.logger.Error("failed to dump outbound request", "error", err)
 	} else {

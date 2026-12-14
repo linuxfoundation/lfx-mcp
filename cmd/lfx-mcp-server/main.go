@@ -591,11 +591,6 @@ func main() {
 	}
 }
 
-// accountLookupWired reports whether the server connects the LF account
-// tools to the platform message bus: it has a bus address, and it is not an
-// HTTP server without auth servers. Such a server verifies no caller, so the
-// tools are registered for none of its callers (tools.IsStaffClaimCaller)
-// and the bus is not used at all.
 func newTokenExchangeClient(cfg Config, audience string) (*lfxv2.TokenExchangeClient, error) {
 	subjectTokenType := cfg.MCPAPI.PublicURL
 	if subjectTokenType == "" {
@@ -634,6 +629,11 @@ func newInsightsTokenSource(cfg Config) (*lfxv2.UserTokenSource, error) {
 	return lfxv2.NewUserTokenSource(exchanger)
 }
 
+// accountLookupWired reports whether the server connects the LF account
+// tools to the platform message bus: it has a bus address, and it is not an
+// HTTP server without auth servers. Such a server verifies no caller, so the
+// tools are registered for none of its callers (tools.IsStaffClaimCaller)
+// and the bus is not used at all.
 func accountLookupWired(cfg Config) bool {
 	if cfg.NATSURL == "" {
 		return false

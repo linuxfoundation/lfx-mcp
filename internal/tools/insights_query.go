@@ -83,6 +83,7 @@ func RegisterQueryLFXInsights(server *mcp.Server) {
 }
 
 func handleQueryLFXInsights(ctx context.Context, req *mcp.CallToolRequest, args QueryLFXInsightsArgs) (*mcp.CallToolResult, any, error) {
+	ctx = insightsCallContext(ctx, req)
 	logger := newToolLogger(ctx, req)
 
 	cfg := insightsConfig

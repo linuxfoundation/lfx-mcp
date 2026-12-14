@@ -20,6 +20,7 @@ import (
 
 	"github.com/linuxfoundation/lfx-mcp/internal/lfxv2"
 	"github.com/linuxfoundation/lfx-mcp/internal/serviceapi"
+	"github.com/modelcontextprotocol/go-sdk/auth"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
@@ -29,13 +30,52 @@ import (
 // parameters.
 const insightsSpecFixture = "testdata/insights_openapi.json"
 
-type fakeInsightsTokens struct {
-	token string
-	err   error
+const (
+	insightsTestMCPToken      = "caller-mcp-token"
+	insightsTestExchanged     = "exchanged-insights-token"
+	insightsTestBearer        = "Bearer " + insightsTestExchanged
+	insightsTestTokenAudience = "https://insights.example/api"
+)
+
+// insightsCaller is the request a signed-in LFID's tool call arrives with
+// over HTTP: the receiving middleware puts the raw MCP token in TokenInfo.
+func insightsCaller() *mcp.CallToolRequest {
+	return &mcp.CallToolRequest{Extra: &mcp.RequestExtra{TokenInfo: &auth.TokenInfo{
+		Extra: map[string]any{"raw_token": insightsTestMCPToken, "username": "caller"},
+	}}}
 }
 
-func (f fakeInsightsTokens) GetToken(context.Context) (string, error) {
-	return f.token, f.err
+// insightsAuth0Stub answers RFC 8693 exchanges with insightsTestExchanged
+// and records each subject token.
+type insightsAuth0Stub struct {
+	server *httptest.Server
+
+	mu       sync.Mutex
+	subjects []string
+}
+
+func newInsightsAuth0Stub(t *testing.T) *insightsAuth0Stub {
+	t.Helper()
+	a := &insightsAuth0Stub{}
+	a.server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if err := r.ParseForm(); err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+		a.mu.Lock()
+		a.subjects = append(a.subjects, r.PostForm.Get("subject_token"))
+		a.mu.Unlock()
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = fmt.Fprintf(w, `{"access_token":%q,"token_type":"Bearer","expires_in":3600,"issued_token_type":"urn:ietf:params:oauth:token-type:access_token"}`, insightsTestExchanged)
+	}))
+	t.Cleanup(a.server.Close)
+	return a
+}
+
+func (a *insightsAuth0Stub) exchanges() []string {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return append([]string(nil), a.subjects...)
 }
 
 type insightsRequest struct {
@@ -54,24 +94,43 @@ type insightsStub struct {
 	respond func(w http.ResponseWriter, r *http.Request)
 
 	specStatus int
+	auth0      *insightsAuth0Stub
 
 	mu       sync.Mutex
 	requests []insightsRequest
 }
 
-func newInsightsStub(t *testing.T, tokens serviceapi.TokenSource) *insightsStub {
+// newInsightsStub wires the tools to the stub through the same
+// UserTokenSource the server uses, so a call reaches the API only when the
+// handler puts the caller's MCP token in ctx.
+func newInsightsStub(t *testing.T) *insightsStub {
 	t.Helper()
 	spec, err := os.ReadFile(insightsSpecFixture)
 	if err != nil {
 		t.Fatalf("read spec fixture: %v", err)
 	}
-	s := &insightsStub{t: t, spec: spec, specStatus: http.StatusOK}
+	s := &insightsStub{t: t, spec: spec, specStatus: http.StatusOK, auth0: newInsightsAuth0Stub(t)}
 	s.respond = func(w http.ResponseWriter, _ *http.Request) {
 		_, _ = w.Write([]byte(`{"data":[]}`))
 	}
 	s.server = httptest.NewServer(http.HandlerFunc(s.serve))
 	t.Cleanup(s.server.Close)
 
+	exchanger, err := lfxv2.NewTokenExchangeClient(lfxv2.TokenExchangeConfig{
+		TokenEndpoint:    s.auth0.server.URL,
+		ClientID:         "mcp-client",
+		ClientSecret:     "mcp-secret",
+		SubjectTokenType: "https://mcp.example/mcp",
+		Audience:         insightsTestTokenAudience,
+		HTTPClient:       s.auth0.server.Client(),
+	})
+	if err != nil {
+		t.Fatalf("new token exchange client: %v", err)
+	}
+	tokens, err := lfxv2.NewUserTokenSource(exchanger)
+	if err != nil {
+		t.Fatalf("new user token source: %v", err)
+	}
 	client, err := serviceapi.NewClient(serviceapi.Config{
 		BaseURL:     s.server.URL + InsightsAPIVersionPath,
 		TokenSource: tokens,
@@ -139,7 +198,12 @@ var testInsightsNow = time.Date(2026, 12, 14, 15, 4, 5, 0, time.UTC)
 
 func queryInsights(t *testing.T, args QueryLFXInsightsArgs) *mcp.CallToolResult {
 	t.Helper()
-	result, _, err := handleQueryLFXInsights(context.Background(), nil, args)
+	return queryInsightsAs(t, insightsCaller(), args)
+}
+
+func queryInsightsAs(t *testing.T, req *mcp.CallToolRequest, args QueryLFXInsightsArgs) *mcp.CallToolResult {
+	t.Helper()
+	result, _, err := handleQueryLFXInsights(context.Background(), req, args)
 	if err != nil {
 		t.Fatalf("handler returned a protocol error: %v", err)
 	}
@@ -222,7 +286,7 @@ func TestQueryLFXInsights_RefusesInvalidPaths(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			stub := newInsightsStub(t, fakeInsightsTokens{token: "user-token"})
+			stub := newInsightsStub(t)
 			fixInsightsClock(t, testInsightsNow)
 
 			result := queryInsights(t, QueryLFXInsightsArgs{Path: tc.path})
@@ -270,7 +334,7 @@ func TestQueryLFXInsights_RefusesInvalidParams(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			stub := newInsightsStub(t, fakeInsightsTokens{token: "user-token"})
+			stub := newInsightsStub(t)
 			fixInsightsClock(t, testInsightsNow)
 
 			result := queryInsights(t, QueryLFXInsightsArgs{Path: tc.path, Params: tc.params})
@@ -365,7 +429,7 @@ func TestQueryLFXInsights_SendsValidatedRequest(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			stub := newInsightsStub(t, fakeInsightsTokens{token: "user-token"})
+			stub := newInsightsStub(t)
 			fixInsightsClock(t, testInsightsNow)
 
 			decodeInsightsOutput(t, queryInsights(t, QueryLFXInsightsArgs{Path: tc.path, Params: tc.params}))
@@ -378,7 +442,7 @@ func TestQueryLFXInsights_SendsValidatedRequest(t *testing.T) {
 			if req.method != http.MethodGet {
 				t.Errorf("method = %s, want GET", req.method)
 			}
-			if req.auth != "Bearer user-token" {
+			if req.auth != insightsTestBearer {
 				t.Errorf("Authorization = %q, want the user's exchanged token", req.auth)
 			}
 			if req.path != tc.wantPath {
@@ -421,7 +485,7 @@ func TestQueryLFXInsights_DateWindow(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			stub := newInsightsStub(t, fakeInsightsTokens{token: "user-token"})
+			stub := newInsightsStub(t)
 			fixInsightsClock(t, testInsightsNow)
 
 			var params map[string]any
@@ -457,7 +521,7 @@ func TestQueryLFXInsights_DateWindow(t *testing.T) {
 }
 
 func TestQueryLFXInsights_NoWindowWithoutPeriod(t *testing.T) {
-	stub := newInsightsStub(t, fakeInsightsTokens{token: "user-token"})
+	stub := newInsightsStub(t)
 	fixInsightsClock(t, testInsightsNow)
 
 	out := decodeInsightsOutput(t, queryInsights(t, QueryLFXInsightsArgs{Path: "/projects/kubernetes"}))
@@ -506,7 +570,7 @@ func TestQueryLFXInsights_EchoesScopeAndDefinition(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			newInsightsStub(t, fakeInsightsTokens{token: "user-token"})
+			newInsightsStub(t)
 			fixInsightsClock(t, testInsightsNow)
 
 			out := decodeInsightsOutput(t, queryInsights(t, QueryLFXInsightsArgs{Path: tc.path, Params: tc.params}))
@@ -560,7 +624,7 @@ func TestQueryLFXInsights_ResponseCap(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			stub := newInsightsStub(t, fakeInsightsTokens{token: "user-token"})
+			stub := newInsightsStub(t)
 			fixInsightsClock(t, testInsightsNow)
 			stub.respond = func(w http.ResponseWriter, _ *http.Request) {
 				_, _ = w.Write([]byte(tc.body))
@@ -611,7 +675,7 @@ func TestQueryLFXInsights_ResponseCap(t *testing.T) {
 }
 
 func TestQueryLFXInsights_NonJSONBodyIsText(t *testing.T) {
-	stub := newInsightsStub(t, fakeInsightsTokens{token: "user-token"})
+	stub := newInsightsStub(t)
 	fixInsightsClock(t, testInsightsNow)
 	stub.respond = func(w http.ResponseWriter, _ *http.Request) {
 		_, _ = w.Write([]byte("not json"))
@@ -643,7 +707,7 @@ func TestQueryLFXInsights_MapsErrors(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			stub := newInsightsStub(t, fakeInsightsTokens{token: "user-token"})
+			stub := newInsightsStub(t)
 			fixInsightsClock(t, testInsightsNow)
 			if tc.specStatus != 0 {
 				stub.specStatus = tc.specStatus
@@ -673,41 +737,69 @@ func TestQueryLFXInsights_MapsErrors(t *testing.T) {
 	}
 }
 
-func TestQueryLFXInsights_RefusesCallersWithoutAUserBeforeAnyRequest(t *testing.T) {
-	stub := newInsightsStub(t, fakeInsightsTokens{err: lfxv2.ErrNoUserToken})
+func TestQueryLFXInsights_CallsAsTheSignedInCaller(t *testing.T) {
+	stub := newInsightsStub(t)
 	fixInsightsClock(t, testInsightsNow)
 
-	result := queryInsights(t, QueryLFXInsightsArgs{Path: "/projects/kubernetes"})
-	text := insightsResultText(t, result)
-	if !result.IsError || !strings.Contains(text, "signed-in") {
-		t.Fatalf("want the signed-in user error, got %s", text)
+	decodeInsightsOutput(t, queryInsights(t, QueryLFXInsightsArgs{Path: "/projects/kubernetes"}))
+
+	if got := stub.auth0.exchanges(); len(got) != 1 || got[0] != insightsTestMCPToken {
+		t.Errorf("exchanged subject tokens %v, want the caller's MCP token once", got)
 	}
-	if got := stub.all(); len(got) != 0 {
-		t.Errorf("sent %d requests, want none: %+v", len(got), got)
+	for _, req := range stub.all() {
+		if req.auth != insightsTestBearer {
+			t.Errorf("%s sent Authorization %q, want the exchanged token", req.path, req.auth)
+		}
 	}
 }
 
-func TestQueryLFXInsights_RefusesCallersWithoutAUserWhenTheSpecIsCached(t *testing.T) {
-	stub := newInsightsStub(t, fakeInsightsTokens{token: "user-token"})
-	fixInsightsClock(t, testInsightsNow)
-	decodeInsightsOutput(t, queryInsights(t, QueryLFXInsightsArgs{Path: "/projects/kubernetes"}))
-	before := len(stub.all())
+// insightsCallersWithoutAUser are the requests that carry no signed-in
+// person: stdio never sets Extra, and a static API key has no bearer token.
+var insightsCallersWithoutAUser = map[string]*mcp.CallToolRequest{
+	"nil request":                 nil,
+	"stdio, no request extra":     {},
+	"no token info":               {Extra: &mcp.RequestExtra{}},
+	"token info without extra":    {Extra: &mcp.RequestExtra{TokenInfo: &auth.TokenInfo{}}},
+	"token info without a token":  {Extra: &mcp.RequestExtra{TokenInfo: &auth.TokenInfo{Extra: map[string]any{"username": "caller"}}}},
+	"static API key":              {Extra: &mcp.RequestExtra{TokenInfo: &auth.TokenInfo{Extra: map[string]any{"api_key_auth": true}}}},
+	"static API key with a token": {Extra: &mcp.RequestExtra{TokenInfo: &auth.TokenInfo{Extra: map[string]any{"api_key_auth": true, "raw_token": insightsTestMCPToken}}}},
+}
 
-	client, err := serviceapi.NewClient(serviceapi.Config{
-		BaseURL:     stub.server.URL + InsightsAPIVersionPath,
-		TokenSource: fakeInsightsTokens{err: lfxv2.ErrNoUserToken},
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	insightsConfig.Client = client
+func TestQueryLFXInsights_RefusesCallersWithoutAUserBeforeAnyRequest(t *testing.T) {
+	for name, req := range insightsCallersWithoutAUser {
+		for _, warm := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%s, spec cached %v", name, warm), func(t *testing.T) {
+				stub := newInsightsStub(t)
+				fixInsightsClock(t, testInsightsNow)
+				if warm {
+					decodeInsightsOutput(t, queryInsights(t, QueryLFXInsightsArgs{Path: "/projects/kubernetes"}))
+				}
+				requests, exchanges := len(stub.all()), len(stub.auth0.exchanges())
 
-	result := queryInsights(t, QueryLFXInsightsArgs{Path: "/projects/kubernetes"})
-	if text := insightsResultText(t, result); !result.IsError || !strings.Contains(text, "signed-in") {
-		t.Fatalf("want the signed-in user error, got %s", text)
+				result := queryInsightsAs(t, req, QueryLFXInsightsArgs{Path: "/projects/kubernetes"})
+				if text := insightsResultText(t, result); !result.IsError || !strings.Contains(text, "signed-in") {
+					t.Fatalf("want the signed-in user error, got %s", text)
+				}
+				if got := len(stub.all()); got != requests {
+					t.Errorf("sent %d requests to the API, want none", got-requests)
+				}
+				if got := len(stub.auth0.exchanges()); got != exchanges {
+					t.Errorf("made %d token exchanges, want none", got-exchanges)
+				}
+			})
+		}
 	}
-	if after := len(stub.all()); after != before {
-		t.Errorf("sent %d more requests, want none", after-before)
+}
+
+func TestInsightsCallContext_LeavesContextAloneWithoutAToken(t *testing.T) {
+	ctx := context.Background()
+	for name, req := range insightsCallersWithoutAUser {
+		if name == "static API key" || name == "static API key with a token" {
+			continue
+		}
+		if got := insightsCallContext(ctx, req); got != ctx {
+			t.Errorf("%s: context changed", name)
+		}
 	}
 }
 
@@ -720,7 +812,7 @@ func TestQueryLFXInsights_NotConfigured(t *testing.T) {
 }
 
 func TestQueryLFXInsights_SpecIsCachedPerPod(t *testing.T) {
-	stub := newInsightsStub(t, fakeInsightsTokens{token: "user-token"})
+	stub := newInsightsStub(t)
 	now := testInsightsNow
 	insightsNowPrev := insightsNow
 	insightsNow = func() time.Time { return now }
@@ -753,7 +845,7 @@ func TestQueryLFXInsights_SpecIsCachedPerPod(t *testing.T) {
 }
 
 func TestQueryLFXInsights_RejectsASpecThatIsNotOpenAPI(t *testing.T) {
-	stub := newInsightsStub(t, fakeInsightsTokens{token: "user-token"})
+	stub := newInsightsStub(t)
 	fixInsightsClock(t, testInsightsNow)
 	stub.spec = []byte(`{"paths":"nope"}`)
 
@@ -767,7 +859,7 @@ func TestQueryLFXInsights_RejectsASpecThatIsNotOpenAPI(t *testing.T) {
 }
 
 func TestQueryLFXInsights_SpecOnlyAllowsGET(t *testing.T) {
-	stub := newInsightsStub(t, fakeInsightsTokens{token: "user-token"})
+	stub := newInsightsStub(t)
 	fixInsightsClock(t, testInsightsNow)
 	stub.spec = []byte(`{"openapi":"3.0.3","paths":{
 		"/v1-alpha/projects/{slug}":{"get":{"summary":"x","parameters":[{"name":"slug","in":"path","required":true,"schema":{"type":"string"}}]}},

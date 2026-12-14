@@ -6,6 +6,7 @@ package tools
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"regexp"
 	"strings"
 	"testing"
@@ -248,11 +249,6 @@ func TestSemanticLayerGuidanceContent(t *testing.T) {
 		"stored as 'Twitter', not 'X'",
 		"17. WHAT GOES IN THE ANSWER",
 		"There is no free filter on a standard metric",
-		"default combined",
-		"default excluded",
-		"start_date,\nend_date, period (day|week|month|quarter|year)",
-		"there is no\nsince, until or as_of",
-		"DEFAULTS are the plain reading",
 		"applied block",
 		"a WINDOW family counts between start_date and end_date",
 		"an AT-DATE family (memberships, member_organizations,\npaying_member_organizations, maintainers, project_health, software_value)\nreports the state on end_date",
@@ -747,7 +743,10 @@ func TestMeetingQuestionsRouteToTheSemanticLayer(t *testing.T) {
 func TestStandardMetricsGuidanceCarriesNoFigure(t *testing.T) {
 	allowed := regexp.MustCompile(`^(20\d\d(-\d\d(-\d\d)?)?|365|400|404|1|2|3|4|5|31|01)$`)
 	// A date is one token, not three: consume yyyy-mm-dd before bare numbers.
-	for _, match := range regexp.MustCompile(`\b\d{4}-\d\d-\d\d\b|\b\d[\d,.]*\b`).FindAllString(standardMetricsGuidance, -1) {
+	// The one interval the rate's definition states, "[0, 1]", is the only
+	// bound allowed; no other zero is.
+	text := strings.ReplaceAll(standardMetricsGuidance, "[0, 1]", "")
+	for _, match := range regexp.MustCompile(`\b\d{4}-\d\d-\d\d\b|\b\d[\d,.]*\b`).FindAllString(text, -1) {
 		match = strings.TrimRight(match, ".,")
 		if !allowed.MatchString(match) {
 			t.Errorf("standard metric guidance carries the figure %q; figures go stale and get quoted", match)
@@ -889,7 +888,7 @@ func TestMeetingStandardMetricsGuidanceAndRouting(t *testing.T) {
 	sm := strings.Join(strings.Fields(standardMetricsGuidance), " ")
 	for _, want := range []string{
 		// Both inventory rows with their exact groupings and result columns.
-		"| meeting_attendance | window | total, foundation, project, org, meeting_type, foundation_meeting_type | Meeting attendance by meeting date | [foundation / project, project_name / account, parent_org / meeting_type / foundation, meeting_type,] unique_attendees, attendees_count, invited_count |",
+		"| meeting_attendance | window | total, foundation, project, org, meeting_type, foundation_meeting_type | Meeting attendance by meeting date | [foundation / project, project_name / account, parent_org / meeting_type / foundation, meeting_type,] unique_attendees, attendees_count, invited_count, meeting_attendance_rate |",
 		"| meetings | window | total, foundation, project, meeting_type, foundation_meeting_type | Meeting occurrences held by meeting date | [foundation / project, project_name / meeting_type / foundation, meeting_type,] meeting_occurrences, scheduled_meeting_minutes |",
 		// Trap sentences, each stated where the other families state theirs.
 		"unique_attendees counts distinct people (LF user id, else e-mail; attendees with neither are omitted, so it is a floor; never sum rows)",
@@ -913,10 +912,8 @@ func TestMeetingStandardMetricsGuidanceAndRouting(t *testing.T) {
 			t.Errorf("standard metric guidance missing %q", want)
 		}
 	}
-	// No attendance-rate column exists yet; nothing in standard-metrics guidance may advertise one.
-	if strings.Contains(strings.ToLower(sm), "attendance_rate") || strings.Contains(strings.ToLower(sm), "attendance rate") {
-		t.Error("standard metric guidance must not mention an attendance-rate column before it exists")
-	}
+	// The rate is documented from the release that carries the lens column:
+	// TestStandardMetricsGuidanceMeetingAttendanceRate pins its definition.
 
 	// Required grouping vocabulary on the tool's by parameter.
 	byDesc := schemaPropertyDescription(t, listStandardMetricsTool(t), "by")
@@ -929,11 +926,14 @@ func TestMeetingStandardMetricsGuidanceAndRouting(t *testing.T) {
 	sl := strings.Join(strings.Fields(semanticLayerGuidance), " ")
 	for _, want := range []string{
 		"Meeting totals and attendance by foundation, project, organisation or meeting type are standard metrics first (meeting_attendance and meetings via query_lfx_standard_metrics — inventory in read_lfx_standard_metrics_guidance).",
-		"The standard metrics meeting_attendance (by total, foundation, project, org, meeting_type, foundation_meeting_type) and meetings (by total, foundation, project, meeting_type, foundation_meeting_type) cover the recurring meeting totals and attendance — prefer them",
-		"certifications, meeting_attendance, meetings; their groupings (by) are in read_lfx_standard_metrics_guidance",
 		"(One-call standard metric: metric=meeting_attendance by=foundation_meeting_type start_date=2025-12-10 end_date=2026-12-09)",
 		"(For all meeting types by company, one-call standard metric: metric=meeting_attendance by=org project=cncf subsidiaries=combined start_date=2025-12-10 end_date=2026-12-09)",
 		"Never route a committee-seats question to this layer or query_lfx_lens: the committee tools answer seats.",
+		// Pins moved here when recipe 12 and recipe 15 became pointers to them.
+		"The standard metrics meeting_attendance and meetings cover the recurring totals: prefer them",
+		"(committee name, committee type, meeting name, invitee role or voting status, has_attendance, a project subtree below foundation level, or a two-way split they lack)",
+		"the parameters, their defaults and the groupings are in read_lfx_standard_metrics_guidance",
+		"The meeting tools take date_from and date_to, inclusive, with date-only values read as UTC day boundaries, as the standard metrics read start_date and end_date",
 	} {
 		if !strings.Contains(sl, want) {
 			t.Errorf("semantic layer guidance missing %q", want)
@@ -948,5 +948,85 @@ func TestMeetingStandardMetricsGuidanceAndRouting(t *testing.T) {
 		if strings.Contains(sl, gone) {
 			t.Errorf("semantic layer guidance still carries removed text %q", gone)
 		}
+	}
+}
+
+// TestStandardMetricsGuidanceMeetingAttendanceRate pins the documented
+// attendance rate: its inventory row, its one-sentence definition and the
+// walk-ins trap that points to it.
+func TestStandardMetricsGuidanceMeetingAttendanceRate(t *testing.T) {
+	sm := strings.Join(strings.Fields(standardMetricsGuidance), " ")
+	_, afterRow, _ := strings.Cut(sm, "| meeting_attendance |")
+	row, _, _ := strings.Cut(afterRow, " | meetings |")
+	for _, want := range []string{
+		"unique_attendees, attendees_count, invited_count, meeting_attendance_rate |",
+		"meeting_attendance_rate is invited records that attended / invited records, in [0, 1], excludes walk-ins and is NULL with no invitees",
+		"never present attended/invited as a share capped at 1: use the rate",
+	} {
+		if !strings.Contains(row, want) {
+			t.Errorf("the meeting_attendance row is missing %q", want)
+		}
+	}
+	if !strings.Contains(sm, "with meeting_attendance_rate for the invited share that attended") {
+		t.Error("the meeting attendance worked example must mention the rate")
+	}
+	if got := strings.Count(sm, "meeting_attendance_rate"); got != 3 {
+		t.Errorf("meeting_attendance_rate appears %d times in the standard metrics guidance; want the row, the definition and one example mention", got)
+	}
+}
+
+// TestSemanticLayerGuidanceNewRecipes pins the five recipes for the domains
+// that have no standard-metric family: every metric name, the traps that
+// bite (the as-of snapshot, the source_system overlap, the mixed maturity
+// column) and the routing lines from both documents.
+func TestSemanticLayerGuidanceNewRecipes(t *testing.T) {
+	sl := strings.Join(strings.Fields(semanticLayerGuidance), " ")
+	recipes := map[string][]string{
+		"19. MAILING LISTS":    {"current_mailing_list_subscribers", "new_mailing_list_subscribers", "mailing_list_messages", "active_mailing_lists", "as-of-today snapshot: NO metric_time window", "project__slug", "project__foundation_slug", "search_mailing_lists"},
+		"20. POLL VOTES":       {"polls_count", "poll_vote_invitations", "poll_votes_cast", "poll_abstentions", "unique_poll_voters", "poll_participation_rate", "poll_vote__vote_creation_ts", "poll_vote__committee_type_bucket"},
+		"21. WEBINARS":         {"webinar_count", "webinar_registrations", "webinar_attendees", "unique_webinar_registrants", "unique_webinar_attendees", "webinar_attendance_rate", "webinar_attendance__source_system", "bound metric_time at both ends", "project__foundation_slug"},
+		"22. EASYCLA":          {"cla_signatures", "cla_corporate_signatures", "cla_individual_signatures", "cla_employee_acknowledgements", "cla_signers", "cla_signing_companies", "cla_groups", "easycla_signature__cla_group_name", "easycla_signature__cla_group_id", "easycla_signature__company_name"},
+		"23. PROJECT MATURITY": {"project__project_admin_category", "pcc_project_count", "project__health_score_category_v2"},
+	}
+	for head, names := range recipes {
+		_, rest, ok := strings.Cut(sl, head)
+		if !ok {
+			t.Errorf("semantic layer guidance missing recipe %q", head)
+			continue
+		}
+		body, _, _ := strings.Cut(rest, " ## Worked examples")
+		for next := 19; next <= 24; next++ {
+			if i := strings.Index(body, fmt.Sprintf(" %d. ", next)); i >= 0 {
+				body = body[:i]
+			}
+		}
+		for _, name := range names {
+			if !strings.Contains(body, name) {
+				t.Errorf("recipe %q missing %q", head, name)
+			}
+		}
+	}
+	for _, want := range []string{
+		// the snapshot rule and the volume that exists
+		"current_mailing_list_subscribers is an as-of-today snapshot: NO metric_time window",
+		"mailing_list_messages (message volume IS available)",
+		// the overlap trap
+		"ALWAYS group by or filter webinar_attendance__source_system: 'bevy' overlaps event registrations",
+		// the mixed column
+		"mixes maturity stages",
+		"never group the raw column or read NULL as a stage",
+		// the join trap
+		"cla_groups has only cla_group__* dimensions: group it by cla_group__cla_group_name, no project filter",
+		// routing
+		"Mailing lists, poll votes, webinars, EasyCLA and project maturity have no standard-metric family: recipes 19-23",
+		"the attendance rate is meeting_attendance_rate (invited who attended / invited, in [0, 1], excludes walk-ins, NULL with no invitees)",
+	} {
+		if !strings.Contains(sl, want) {
+			t.Errorf("semantic layer guidance missing %q", want)
+		}
+	}
+	sm := strings.Join(strings.Fields(standardMetricsGuidance), " ")
+	if !strings.Contains(sm, "have no family: their recipes are in read_lfx_semantic_layer_guidance") {
+		t.Error("standard metrics guidance must route the five domains to the semantic layer recipes")
 	}
 }

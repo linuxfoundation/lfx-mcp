@@ -86,6 +86,11 @@ type Config struct {
 	LensAPIAudience       string `koanf:"lens_api_audience"`
 	InsightsAPIURL        string `koanf:"insights_api_url"`
 	InsightsAPIAudience   string `koanf:"insights_api_audience"`
+	// InsightsToken is a developer's Insights personal access token (lfi_...).
+	// Dev and staging have no Insights API, so this is the only way to run
+	// the Insights tools before prod. Stdio mode only: in HTTP mode one
+	// person's token would answer for every caller.
+	InsightsToken string `koanf:"insights_token"`
 
 	// NATSURL is the address of the LFX platform message bus, which the LF
 	// account tools use to ask the auth service. Empty: those tools answer
@@ -283,6 +288,7 @@ func loadConfig(args []string) Config {
 	f.String("lens_api_audience", "", "Auth0 resource server audience for the LFX Lens API")
 	f.String("insights_api_url", "", "Base URL of the LFX Insights API, without the version path")
 	f.String("insights_api_audience", "", "Auth0 resource server audience for the LFX Insights API (token exchange, HTTP mode only)")
+	f.String("insights_token", "", "Insights personal access token (lfi_...), sent as-is to the Insights API (stdio mode only, for local development)")
 	f.String("nats_url", "", "URL of the LFX platform message bus (NATS), used by the LF account tools")
 
 	if err := f.Parse(args); err != nil {
@@ -539,6 +545,14 @@ func main() {
 		}
 	}
 
+	if err := validateInsightsToken(cfg); err != nil {
+		logger.With(errKey, err).Error("invalid configuration")
+		os.Exit(1)
+	}
+	if cfg.InsightsToken != "" {
+		logger.Warn("insights_token is set: the Insights tools call the Insights API with this personal access token. For local development only.")
+	}
+
 	var insightsDebugLogger *slog.Logger
 	if cfg.DebugTraffic {
 		insightsDebugLogger = logger
@@ -613,11 +627,33 @@ func newTokenExchangeClient(cfg Config, audience string) (*lfxv2.TokenExchangeCl
 	})
 }
 
+func validateInsightsToken(cfg Config) error {
+	if cfg.InsightsToken == "" {
+		return nil
+	}
+	if cfg.Mode != "stdio" {
+		return fmt.Errorf("insights_token is only supported in stdio mode")
+	}
+	if cfg.InsightsAPIURL == "" {
+		return fmt.Errorf("insights_token needs insights_api_url")
+	}
+	return nil
+}
+
 // newInsightsTokenSource returns nil, nil when the Insights API is not
-// configured. Stdio mode never gets one: ADR-0027 leaves stdio callers out,
-// since they have no signed-in person to exchange for.
-func newInsightsTokenSource(cfg Config) (*lfxv2.UserTokenSource, error) {
-	if cfg.Mode != "http" || cfg.InsightsAPIURL == "" || cfg.InsightsAPIAudience == "" {
+// configured. Stdio mode gets one only with insights_token: ADR-0027 leaves
+// stdio callers out, since they have no signed-in person to exchange for.
+func newInsightsTokenSource(cfg Config) (serviceapi.TokenSource, error) {
+	if cfg.InsightsAPIURL == "" {
+		return nil, nil
+	}
+	if cfg.InsightsToken != "" {
+		if err := validateInsightsToken(cfg); err != nil {
+			return nil, err
+		}
+		return serviceapi.NewStaticTokenSource(cfg.InsightsToken)
+	}
+	if cfg.Mode != "http" || cfg.InsightsAPIAudience == "" {
 		return nil, nil
 	}
 	if cfg.TokenEndpoint == "" || cfg.ClientID == "" {
@@ -654,7 +690,11 @@ func newInsightsConfig(cfg Config, debugLogger *slog.Logger) (*tools.InsightsCon
 	if err != nil {
 		return nil, err
 	}
-	return &tools.InsightsConfig{APIURL: cfg.InsightsAPIURL, Client: client}, nil
+	return &tools.InsightsConfig{
+		APIURL:     cfg.InsightsAPIURL,
+		Client:     client,
+		LocalToken: cfg.InsightsToken != "",
+	}, nil
 }
 
 // accountLookupWired reports whether the server connects the LF account

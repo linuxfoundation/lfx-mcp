@@ -5,11 +5,14 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"sync/atomic"
 	"testing"
 
@@ -156,6 +159,8 @@ func TestNewInsightsTokenSource(t *testing.T) {
 	}{
 		{name: "fully configured HTTP server", cfg: configured, wantSource: true},
 		{name: "stdio never exchanges", cfg: without(func(c *Config) { c.Mode = "stdio" })},
+		{name: "stdio with a local token", cfg: without(func(c *Config) { c.Mode = "stdio"; c.InsightsToken = testInsightsPAT }), wantSource: true},
+		{name: "HTTP with a local token", cfg: without(func(c *Config) { c.InsightsToken = testInsightsPAT }), wantErr: true},
 		{name: "no Insights URL", cfg: without(func(c *Config) { c.InsightsAPIURL = "" })},
 		{name: "no Insights audience", cfg: without(func(c *Config) { c.InsightsAPIAudience = "" })},
 		{name: "no token endpoint", cfg: without(func(c *Config) { c.TokenEndpoint = "" }), wantErr: true},
@@ -173,5 +178,83 @@ func TestNewInsightsTokenSource(t *testing.T) {
 				t.Errorf("token source = %v, want one: %v", src, tc.wantSource)
 			}
 		})
+	}
+}
+
+const testInsightsPAT = "lfi_test-personal-access-token"
+
+func TestValidateInsightsToken(t *testing.T) {
+	cases := []struct {
+		name    string
+		cfg     Config
+		wantErr bool
+	}{
+		{name: "no token", cfg: Config{Mode: "http"}},
+		{name: "stdio", cfg: Config{Mode: "stdio", InsightsAPIURL: "https://insights.example", InsightsToken: testInsightsPAT}},
+		{name: "HTTP", cfg: Config{Mode: "http", InsightsAPIURL: "https://insights.example", InsightsToken: testInsightsPAT}, wantErr: true},
+		{name: "stdio without API URL", cfg: Config{Mode: "stdio", InsightsToken: testInsightsPAT}, wantErr: true},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			err := validateInsightsToken(tc.cfg)
+			if (err != nil) != tc.wantErr {
+				t.Fatalf("error = %v, wantErr %v", err, tc.wantErr)
+			}
+			if err != nil && strings.Contains(err.Error(), testInsightsPAT) {
+				t.Errorf("error reveals the token: %v", err)
+			}
+		})
+	}
+}
+
+func localInsightsConfig(stubs *insightsStubs) Config {
+	cfg := stubs.cfg
+	cfg.Mode = "stdio"
+	cfg.InsightsAPIAudience = ""
+	cfg.InsightsToken = testInsightsPAT
+	return cfg
+}
+
+func TestInsightsClientSendsLocalTokenAsIs(t *testing.T) {
+	stubs := newInsightsStubs(t)
+	insights, err := newInsightsConfig(localInsightsConfig(stubs), nil)
+	if err != nil {
+		t.Fatalf("newInsightsConfig: %v", err)
+	}
+	if insights == nil || !insights.LocalToken {
+		t.Fatalf("insights config = %+v, want a client marked LocalToken", insights)
+	}
+
+	if _, _, err := insights.Client.Get(context.Background(), "/projects/kubernetes", nil); err != nil {
+		t.Fatalf("Get: %v", err)
+	}
+	if got := stubs.lastAuth.Load(); got != "Bearer "+testInsightsPAT {
+		t.Errorf("Authorization = %q, want the personal access token as-is", got)
+	}
+	if n := stubs.auth0Calls.Load(); n != 0 {
+		t.Errorf("Auth0 called %d times, want none", n)
+	}
+}
+
+func TestInsightsLocalTokenNeverLogged(t *testing.T) {
+	stubs := newInsightsStubs(t)
+	var logs bytes.Buffer
+	debugLogger := slog.New(slog.NewJSONHandler(&logs, &slog.HandlerOptions{Level: slog.LevelDebug}))
+
+	insights, err := newInsightsConfig(localInsightsConfig(stubs), debugLogger)
+	if err != nil {
+		t.Fatalf("newInsightsConfig: %v", err)
+	}
+	if _, _, err := insights.Client.Get(context.Background(), "/projects/kubernetes", nil); err != nil {
+		t.Fatalf("Get: %v", err)
+	}
+	debugLogger.Info("insights config", "config", insights)
+
+	if logs.Len() == 0 {
+		t.Fatal("nothing logged; the test would pass vacuously")
+	}
+	if strings.Contains(logs.String(), testInsightsPAT) {
+		t.Errorf("logs reveal the token:\n%s", logs.String())
 	}
 }

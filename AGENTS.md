@@ -706,6 +706,7 @@ The server supports configuration via environment variables with the `LFXMCP_` p
 | `-lens_api_audience`            | `LFXMCP_LENS_API_AUDIENCE`            | —              | Auth0 resource server audience for the LFX Lens API               |
 | `-insights_api_url`             | `LFXMCP_INSIGHTS_API_URL`             | —              | Base URL of the LFX Insights API, without the version path (the MCP calls `/v1-alpha`) |
 | `-insights_api_audience`        | `LFXMCP_INSIGHTS_API_AUDIENCE`        | —              | Auth0 audience for the LFX Insights API; signed-in users' MCP tokens are exchanged for it (HTTP mode only, never for M2M or API-key callers) |
+| `-insights_token`               | `LFXMCP_INSIGHTS_TOKEN`               | —              | Insights personal access token (`lfi_...`), sent as-is to the Insights API instead of the token exchange (stdio mode only, for local development; see README's "Local (stdio) mode") |
 | `-nats_url`                     | `LFXMCP_NATS_URL`                     | —              | Platform message bus (NATS) URL, for the LF account tools         |
 
 ## MCP Client OAuth Registration (CIMD, not DCR)

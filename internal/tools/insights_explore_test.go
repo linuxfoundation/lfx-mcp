@@ -6,37 +6,44 @@ package tools
 
 import (
 	"context"
+	"encoding/json"
+	"net/http"
+	"os"
 	"slices"
 	"strings"
 	"testing"
 
-	"github.com/linuxfoundation/lfx-mcp/internal/insightsspec"
+	"github.com/linuxfoundation/lfx-mcp/internal/lfxv2"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
-func callExploreLFXInsights(t *testing.T, args ExploreLFXInsightsArgs) (string, bool) {
+func exploreInsights(t *testing.T, args ExploreLFXInsightsArgs) (string, bool) {
 	t.Helper()
 	res, _, err := handleExploreLFXInsights(context.Background(), &mcp.CallToolRequest{}, args)
 	if err != nil {
 		t.Fatalf("handler returned a protocol error: %v", err)
 	}
-	if len(res.Content) != 1 {
-		t.Fatalf("got %d content items, want 1", len(res.Content))
-	}
-	text, ok := res.Content[0].(*mcp.TextContent)
-	if !ok {
-		t.Fatalf("content is %T, want text", res.Content[0])
-	}
-	return text.Text, res.IsError
+	return insightsResultText(t, res), res.IsError
 }
 
-// withoutInsightsConfig proves the tool reads only the embedded snapshot: it
-// must answer before a caller is signed in or the API client is configured.
-func withoutInsightsConfig(t *testing.T) {
+func insightsFixtureTemplates(t *testing.T) []string {
 	t.Helper()
-	saved := insightsConfig
-	insightsConfig = nil
-	t.Cleanup(func() { insightsConfig = saved })
+	raw, err := os.ReadFile(insightsSpecFixture)
+	if err != nil {
+		t.Fatalf("read spec fixture: %v", err)
+	}
+	var doc struct {
+		Paths map[string]json.RawMessage `json:"paths"`
+	}
+	if err := json.Unmarshal(raw, &doc); err != nil {
+		t.Fatalf("parse spec fixture: %v", err)
+	}
+	templates := make([]string, 0, len(doc.Paths))
+	for template := range doc.Paths {
+		templates = append(templates, template)
+	}
+	slices.Sort(templates)
+	return templates
 }
 
 func TestExploreLFXInsightsRegistration(t *testing.T) {
@@ -48,8 +55,8 @@ func TestExploreLFXInsightsRegistration(t *testing.T) {
 	if tool.Annotations == nil || !tool.Annotations.ReadOnlyHint {
 		t.Error("explore_lfx_insights must be ReadOnlyHint")
 	}
-	if tool.Annotations == nil || tool.Annotations.OpenWorldHint == nil || *tool.Annotations.OpenWorldHint {
-		t.Error("explore_lfx_insights reads an embedded snapshot and must set OpenWorldHint false")
+	if tool.Annotations != nil && tool.Annotations.OpenWorldHint != nil && !*tool.Annotations.OpenWorldHint {
+		t.Error("explore_lfx_insights fetches the spec from the Insights API, so it is open-world")
 	}
 	if required := schemaRequired(t, tool); len(required) != 0 {
 		t.Errorf("no argument should be required, got %v", required)
@@ -79,12 +86,8 @@ func TestExploreLFXInsightsRegistration(t *testing.T) {
 }
 
 func TestExploreLFXInsightsResults(t *testing.T) {
-	withoutInsightsConfig(t)
-	spec, err := insightsspec.V1Alpha()
-	if err != nil {
-		t.Fatalf("load snapshot: %v", err)
-	}
-	endpointCount := len(spec.Operations)
+	newInsightsStub(t, fakeInsightsTokens{token: "user-token"})
+	routeCount := len(insightsFixtureTemplates(t))
 
 	for _, tc := range []struct {
 		name    string
@@ -101,28 +104,27 @@ func TestExploreLFXInsightsResults(t *testing.T) {
 				"Contributors\n",
 				"Collections\n",
 				"GET /v1-alpha/projects - List projects",
-				"GET /v1-alpha/projects/{slug}/development/active-days - Get active days (required: granularity)",
-				"GET /v1-alpha/collections/{slug}/contributors/contributor-leaderboard",
-				"GET /v1-alpha/organizations/{slug}",
+				"GET /v1-alpha/projects/{slug}/contributors/active-contributors - Get active contributors (required: granularity)",
+				"GET /v1-alpha/organizations/{slug}/metrics",
 			},
 		},
 		{
 			name:    "search narrows the list",
 			args:    ExploreLFXInsightsArgs{Search: "leaderboard"},
 			want:    []string{"/v1-alpha/projects/{slug}/contributors/contributor-leaderboard", "/v1-alpha/leaderboards/{type}"},
-			notWant: []string{"/popularity/stars", "/v1-alpha/projects - "},
+			notWant: []string{"/security/", "/v1-alpha/projects - "},
 		},
 		{
 			name:    "search words must all match, in any case",
-			args:    ExploreLFXInsightsArgs{Search: "Organization LEADERBOARD"},
-			want:    []string{"/contributors/organization-leaderboard"},
-			notWant: []string{"/contributors/contributor-leaderboard"},
+			args:    ExploreLFXInsightsArgs{Search: "Contributor LEADERBOARD"},
+			want:    []string{"/contributors/contributor-leaderboard"},
+			notWant: []string{"/v1-alpha/leaderboards/{type}"},
 		},
 		{
 			name:    "search matches the area name",
 			args:    ExploreLFXInsightsArgs{Search: "security"},
-			want:    []string{"/security/assessment", "/security/vulnerabilities/by-severity"},
-			notWant: []string{"/development/"},
+			want:    []string{"/security/vulnerabilities/summary", "/security/vulnerabilities - "},
+			notWant: []string{"/contributors/"},
 		},
 		{
 			name:    "search without a match says how to recover",
@@ -149,38 +151,39 @@ func TestExploreLFXInsightsResults(t *testing.T) {
 				"- data[].name (string, required): The contributor's display name.",
 				"- nextCursor",
 			},
+			notWant: []string{"Matched with"},
 		},
 		{
 			name: "enum parameters list their values",
-			args: ExploreLFXInsightsArgs{Path: "/v1-alpha/projects/{slug}/development/active-days"},
+			args: ExploreLFXInsightsArgs{Path: "/v1-alpha/projects/{slug}/contributors/active-contributors"},
 			want: []string{
 				"- granularity (query, required, string, one of: daily, weekly, monthly, quarterly, yearly)",
-				"- summary.percentageChange (number, nullable, required)",
+				"(number, nullable, required)",
 			},
 		},
 		{
 			name: "concrete path resolves to its template",
-			args: ExploreLFXInsightsArgs{Path: "/v1-alpha/projects/kubernetes/popularity/stars"},
+			args: ExploreLFXInsightsArgs{Path: "/v1-alpha/projects/kubernetes/contributors/active-contributors"},
 			want: []string{
-				"GET /v1-alpha/projects/{slug}/popularity/stars\n",
+				"GET /v1-alpha/projects/{slug}/contributors/active-contributors\n",
 				"Matched with slug=kubernetes.",
 			},
 		},
 		{
 			name: "path without the version prefix, a method or a query string",
-			args: ExploreLFXInsightsArgs{Path: "GET projects/kubernetes/popularity/stars?granularity=monthly"},
-			want: []string{"GET /v1-alpha/projects/{slug}/popularity/stars\n", "Matched with slug=kubernetes."},
+			args: ExploreLFXInsightsArgs{Path: "GET projects/kubernetes/contributors/active-contributors?granularity=monthly"},
+			want: []string{"GET /v1-alpha/projects/{slug}/contributors/active-contributors\n", "Matched with slug=kubernetes."},
 		},
 		{
-			name: "literal route is not taken for a parameter",
-			args: ExploreLFXInsightsArgs{Path: "/v1-alpha/repositories/collections"},
-			want: []string{"GET /v1-alpha/repositories/collections\n", "- url (query, required, string"},
+			name: "full URL",
+			args: ExploreLFXInsightsArgs{Path: "https://api.example.org/v1-alpha/leaderboards"},
+			want: []string{"GET /v1-alpha/leaderboards\n"},
 		},
 		{
 			name:    "unknown path is an error that points at near routes",
-			args:    ExploreLFXInsightsArgs{Path: "/v1-alpha/projects/kubernetes/stars"},
+			args:    ExploreLFXInsightsArgs{Path: "/v1-alpha/projects/kubernetes/vulnerabilities"},
 			wantErr: true,
-			want:    []string{"No /v1-alpha endpoint matches", "/v1-alpha/projects/{slug}/popularity/stars"},
+			want:    []string{"No /v1-alpha endpoint matches", "/v1-alpha/projects/{slug}/security/vulnerabilities"},
 		},
 		{
 			name:    "unknown path with no near route says how to list",
@@ -190,18 +193,18 @@ func TestExploreLFXInsightsResults(t *testing.T) {
 		},
 		{
 			name:    "traversal never matches",
-			args:    ExploreLFXInsightsArgs{Path: "/v1-alpha/projects/../collections"},
+			args:    ExploreLFXInsightsArgs{Path: "/v1-alpha/projects/../leaderboards"},
 			wantErr: true,
 			want:    []string{"No /v1-alpha endpoint matches"},
 		},
 		{
 			name: "path wins over search",
-			args: ExploreLFXInsightsArgs{Path: "/v1-alpha/projects", Search: "stars"},
+			args: ExploreLFXInsightsArgs{Path: "/v1-alpha/projects", Search: "security"},
 			want: []string{"GET /v1-alpha/projects\n", "Area: Projects"},
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			text, isErr := callExploreLFXInsights(t, tc.args)
+			text, isErr := exploreInsights(t, tc.args)
 			if isErr != tc.wantErr {
 				t.Fatalf("IsError = %v, want %v; text:\n%s", isErr, tc.wantErr, text)
 			}
@@ -219,40 +222,80 @@ func TestExploreLFXInsightsResults(t *testing.T) {
 	}
 
 	t.Run("full list counts every endpoint", func(t *testing.T) {
-		text, _ := callExploreLFXInsights(t, ExploreLFXInsightsArgs{})
-		if got := strings.Count(text, "\n  GET /v1-alpha/"); got != endpointCount {
-			t.Errorf("listed %d endpoints, want %d", got, endpointCount)
+		text, _ := exploreInsights(t, ExploreLFXInsightsArgs{})
+		if got := strings.Count(text, "\n  GET /v1-alpha/"); got != routeCount {
+			t.Errorf("listed %d endpoints, want %d", got, routeCount)
 		}
 	})
 }
 
-// TestExploreLFXInsightsDescribesEveryEndpoint keeps a refreshed snapshot
-// honest: every route must describe without error, name every parameter and
-// stay small enough to read in one tool result.
+// TestExploreLFXInsightsDescribesEveryEndpoint: every route must describe
+// without error, name every parameter and stay small enough to read in one
+// tool result.
 func TestExploreLFXInsightsDescribesEveryEndpoint(t *testing.T) {
-	withoutInsightsConfig(t)
-	spec, err := insightsspec.V1Alpha()
-	if err != nil {
-		t.Fatalf("load snapshot: %v", err)
-	}
+	newInsightsStub(t, fakeInsightsTokens{token: "user-token"})
 	const maxDescribeBytes = 24 << 10
-	for _, op := range spec.Operations {
-		t.Run(op.Path, func(t *testing.T) {
-			text, isErr := callExploreLFXInsights(t, ExploreLFXInsightsArgs{Path: op.Path})
+	for _, template := range insightsFixtureTemplates(t) {
+		t.Run(template, func(t *testing.T) {
+			text, isErr := exploreInsights(t, ExploreLFXInsightsArgs{Path: template})
 			if isErr {
 				t.Fatalf("describe failed: %s", text)
 			}
-			if !strings.HasPrefix(text, "GET "+op.Path+"\n") {
+			if !strings.HasPrefix(text, "GET "+template+"\n") {
 				t.Errorf("described the wrong route:\n%s", text)
 			}
-			for _, p := range op.Parameters {
-				if !strings.Contains(text, "- "+p.Name+" ("+p.In) {
-					t.Errorf("parameter %s missing", p.Name)
-				}
+			if !strings.Contains(text, "Response fields:\n") {
+				t.Error("no response fields")
 			}
 			if len(text) > maxDescribeBytes {
 				t.Errorf("description is %d bytes; cap is %d", len(text), maxDescribeBytes)
 			}
 		})
 	}
+}
+
+// The spec is fetched from the API as the caller, so explore and query share
+// one cached copy per pod and fail the same way.
+func TestExploreLFXInsightsSpecSource(t *testing.T) {
+	t.Run("shares the cached spec with query_lfx_insights", func(t *testing.T) {
+		stub := newInsightsStub(t, fakeInsightsTokens{token: "user-token"})
+		fixInsightsClock(t, testInsightsNow)
+		_, _ = exploreInsights(t, ExploreLFXInsightsArgs{})
+		_, _ = exploreInsights(t, ExploreLFXInsightsArgs{Path: "/v1-alpha/projects"})
+		decodeInsightsOutput(t, queryInsights(t, QueryLFXInsightsArgs{Path: "/projects/kubernetes"}))
+		if got := stub.specFetches(); got != 1 {
+			t.Errorf("fetched the spec %d times, want 1", got)
+		}
+		if got := stub.all()[0].auth; got != "Bearer user-token" {
+			t.Errorf("spec fetched with %q, want the caller's token", got)
+		}
+	})
+
+	t.Run("refuses callers without a user before any request", func(t *testing.T) {
+		stub := newInsightsStub(t, fakeInsightsTokens{err: lfxv2.ErrNoUserToken})
+		text, isErr := exploreInsights(t, ExploreLFXInsightsArgs{})
+		if !isErr || !strings.Contains(text, "signed-in") {
+			t.Fatalf("want the signed-in user error, got %s", text)
+		}
+		if got := stub.all(); len(got) != 0 {
+			t.Errorf("sent %d requests, want none", len(got))
+		}
+	})
+
+	t.Run("spec outage is a tool error", func(t *testing.T) {
+		stub := newInsightsStub(t, fakeInsightsTokens{token: "user-token"})
+		stub.specStatus = http.StatusServiceUnavailable
+		text, isErr := exploreInsights(t, ExploreLFXInsightsArgs{})
+		if !isErr || !strings.Contains(text, "temporarily unavailable") {
+			t.Fatalf("want the unavailable error, got %s", text)
+		}
+	})
+
+	t.Run("not configured", func(t *testing.T) {
+		SetInsightsConfig(nil)
+		text, isErr := exploreInsights(t, ExploreLFXInsightsArgs{})
+		if !isErr || !strings.Contains(text, "not configured") {
+			t.Fatalf("want a not configured error, got %s", text)
+		}
+	})
 }

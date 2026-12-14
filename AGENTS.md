@@ -703,7 +703,6 @@ This tests:
 | `test-coverage` | Run tests with coverage           |
 | `deps`          | Download and tidy dependencies    |
 | `install-tools` | Install development tools         |
-| `insights-openapi` | Refresh the embedded LFX Insights OpenAPI snapshot (`INSIGHTS_REF=main`; needs node and pnpm) |
 
 ### Build Flags
 

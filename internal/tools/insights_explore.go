@@ -9,10 +9,8 @@ import (
 	"fmt"
 	"slices"
 	"sort"
-	"strconv"
 	"strings"
 
-	"github.com/linuxfoundation/lfx-mcp/internal/insightsspec"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
@@ -46,17 +44,22 @@ func RegisterExploreLFXInsights(server *mcp.Server) {
 		Annotations: &mcp.ToolAnnotations{
 			Title:        "Explore LFX Insights API",
 			ReadOnlyHint: true,
-			// Closed-world: the tool reads only the OpenAPI snapshot compiled
-			// into the binary and never calls the Insights API.
-			OpenWorldHint: boolPtr(false),
 		},
 	}, handleExploreLFXInsights)
 }
 
-func handleExploreLFXInsights(_ context.Context, _ *mcp.CallToolRequest, args ExploreLFXInsightsArgs) (*mcp.CallToolResult, any, error) {
-	spec, err := insightsspec.V1Alpha()
-	if err != nil {
-		return nil, nil, err
+// handleExploreLFXInsights reads the same per-pod spec cache as
+// query_lfx_insights, so what explore lists is exactly what query accepts.
+func handleExploreLFXInsights(ctx context.Context, req *mcp.CallToolRequest, args ExploreLFXInsightsArgs) (*mcp.CallToolResult, any, error) {
+	logger := newToolLogger(ctx, req)
+
+	cfg := insightsConfig
+	if cfg == nil || cfg.Client == nil {
+		return errorResult("LFX Insights is not configured on this server."), nil, nil
+	}
+	spec, failure := cfg.specs.get(ctx, logger, cfg.Client)
+	if failure != nil {
+		return failure, nil, nil
 	}
 	if strings.TrimSpace(args.Path) != "" {
 		return describeInsightsEndpoint(spec, args.Path), nil, nil
@@ -64,31 +67,31 @@ func handleExploreLFXInsights(_ context.Context, _ *mcp.CallToolRequest, args Ex
 	return listInsightsEndpoints(spec, args.Search), nil, nil
 }
 
-func textResult(text string) *mcp.CallToolResult {
+func insightsTextResult(text string) *mcp.CallToolResult {
 	return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: text}}}
 }
 
-func listInsightsEndpoints(spec *insightsspec.Spec, search string) *mcp.CallToolResult {
+func listInsightsEndpoints(spec *insightsSpec, search string) *mcp.CallToolResult {
 	words := strings.Fields(strings.ToLower(search))
-	byTag := map[string][]*insightsspec.Operation{}
+	byTag := map[string][]*insightsRoute{}
 	matched := 0
-	for _, op := range spec.Operations {
-		haystack := strings.ToLower(op.Path + " " + op.Summary + " " + op.Tag)
-		if !containsAll(haystack, words) {
+	for _, route := range spec.routes {
+		haystack := strings.ToLower(route.template + " " + route.summary + " " + route.tag)
+		if !containsAllWords(haystack, words) {
 			continue
 		}
-		byTag[op.Tag] = append(byTag[op.Tag], op)
+		byTag[route.tag] = append(byTag[route.tag], route)
 		matched++
 	}
 
-	total := len(spec.Operations)
+	total := len(spec.routes)
 	if matched == 0 {
-		return textResult(fmt.Sprintf("No endpoint matches %q. Try fewer or broader words, or call explore_lfx_insights without search to list all %d.", search, total))
+		return insightsTextResult(fmt.Sprintf("No endpoint matches %q. Try fewer or broader words, or call explore_lfx_insights without search to list all %d.", search, total))
 	}
 
 	var b strings.Builder
 	if len(words) == 0 {
-		fmt.Fprintf(&b, "LFX Insights API %s: %d GET endpoints.", spec.Version, total)
+		fmt.Fprintf(&b, "LFX Insights API %s: %d GET endpoints.", InsightsAPIVersionPath, total)
 	} else {
 		fmt.Fprintf(&b, "%d of %d GET endpoints match %q.", matched, total, search)
 	}
@@ -100,19 +103,23 @@ func listInsightsEndpoints(spec *insightsspec.Spec, search string) *mcp.CallTool
 	}
 	sort.Strings(tags)
 	for _, tag := range tags {
-		fmt.Fprintf(&b, "\n%s\n", tag)
-		for _, op := range byTag[tag] {
-			fmt.Fprintf(&b, "  GET %s - %s", op.Path, op.Summary)
-			if required := requiredQueryParams(op); len(required) > 0 {
+		heading := tag
+		if heading == "" {
+			heading = "Other"
+		}
+		fmt.Fprintf(&b, "\n%s\n", heading)
+		for _, route := range byTag[tag] {
+			fmt.Fprintf(&b, "  GET %s - %s", route.template, route.summary)
+			if required := requiredQueryParams(route); len(required) > 0 {
 				fmt.Fprintf(&b, " (required: %s)", strings.Join(required, ", "))
 			}
 			b.WriteString("\n")
 		}
 	}
-	return textResult(b.String())
+	return insightsTextResult(b.String())
 }
 
-func containsAll(haystack string, words []string) bool {
+func containsAllWords(haystack string, words []string) bool {
 	for _, w := range words {
 		if !strings.Contains(haystack, w) {
 			return false
@@ -121,52 +128,62 @@ func containsAll(haystack string, words []string) bool {
 	return true
 }
 
-func requiredQueryParams(op *insightsspec.Operation) []string {
+func requiredQueryParams(route *insightsRoute) []string {
 	var names []string
-	for _, p := range op.Parameters {
-		if p.In == "query" && p.Required {
+	for _, p := range route.queryParams {
+		if p.Required {
 			names = append(names, p.Name)
 		}
 	}
 	return names
 }
 
-func describeInsightsEndpoint(spec *insightsspec.Spec, rawPath string) *mcp.CallToolResult {
+func describeInsightsEndpoint(spec *insightsSpec, rawPath string) *mcp.CallToolResult {
 	path := normalizeInsightsPath(rawPath)
-	op, params, ok := spec.Match("GET", path)
-	if !ok {
+	segments, err := insightsPathSegments(path)
+	var route *insightsRoute
+	var values map[string]string
+	if err == nil {
+		route, values = spec.match(segments)
+	}
+	if route == nil {
 		return errorResult(unknownInsightsPathMessage(spec, rawPath, path))
 	}
 
 	var b strings.Builder
-	fmt.Fprintf(&b, "GET %s\nArea: %s\n", op.Path, op.Tag)
-	if path != op.Path {
-		fmt.Fprintf(&b, "Matched with %s.\n", formatPathParams(params))
+	fmt.Fprintf(&b, "GET %s\n", route.template)
+	if route.tag != "" {
+		fmt.Fprintf(&b, "Area: %s\n", route.tag)
 	}
-	fmt.Fprintf(&b, "Summary: %s\n", op.Summary)
-	if op.Description != "" {
-		fmt.Fprintf(&b, "\n%s\n", op.Description)
+	if bound := boundPathParams(values); bound != "" {
+		fmt.Fprintf(&b, "Matched with %s.\n", bound)
+	}
+	fmt.Fprintf(&b, "Summary: %s\n", route.summary)
+	if route.description != "" {
+		fmt.Fprintf(&b, "\n%s\n", route.description)
 	}
 
-	if len(op.Parameters) > 0 {
+	params := describedParams(route)
+	if len(params) > 0 {
 		b.WriteString("\nParameters:\n")
-		for _, p := range sortedParameters(op.Parameters) {
+		for _, p := range params {
 			fmt.Fprintf(&b, "- %s (%s)", p.Name, strings.Join(parameterTraits(p), ", "))
 			writeDescription(&b, p.Description)
 		}
 	}
 
-	if op.Response != nil {
+	if route.response != nil {
 		b.WriteString("\nResponse fields:\n")
-		writeSchemaFields(&b, "", op.Response)
+		writeSchemaFields(&b, "", route.response)
 	}
 
 	b.WriteString("\nCall query_lfx_insights with this path, its path parameters filled in, and the query parameters you need.\n")
-	return textResult(b.String())
+	return insightsTextResult(b.String())
 }
 
 // normalizeInsightsPath accepts what a model is likely to paste: a method
-// prefix, a full URL, a query string or a path without the version prefix.
+// prefix, a full URL, a query string or a path without a leading slash.
+// insightsPathSegments still applies every safety check afterwards.
 func normalizeInsightsPath(raw string) string {
 	path := strings.TrimSpace(raw)
 	if method, rest, found := strings.Cut(path, " "); found && strings.EqualFold(method, "GET") {
@@ -180,26 +197,22 @@ func normalizeInsightsPath(raw string) string {
 		}
 	}
 	path, _, _ = strings.Cut(path, "?")
-	path, _, _ = strings.Cut(path, "#")
 	if !strings.HasPrefix(path, "/") {
 		path = "/" + path
-	}
-	if path != "/v1-alpha" && !strings.HasPrefix(path, "/v1-alpha/") {
-		path = "/v1-alpha" + path
 	}
 	return path
 }
 
 const maxInsightsPathSuggestions = 8
 
-func unknownInsightsPathMessage(spec *insightsspec.Spec, rawPath, path string) string {
-	msg := fmt.Sprintf("No /v1-alpha endpoint matches %q.", rawPath)
+func unknownInsightsPathMessage(spec *insightsSpec, rawPath, path string) string {
+	msg := fmt.Sprintf("No %s endpoint matches %q.", InsightsAPIVersionPath, rawPath)
 	last := path[strings.LastIndex(path, "/")+1:]
 	var near []string
 	if last != "" && last != "." && last != ".." {
-		for _, op := range spec.Operations {
-			if strings.HasSuffix(op.Path, "/"+last) || strings.Contains(op.Path, "/"+last+"/") {
-				near = append(near, op.Path)
+		for _, route := range spec.routes {
+			if strings.HasSuffix(route.template, "/"+last) || strings.Contains(route.template, "/"+last+"/") {
+				near = append(near, route.template)
 			}
 			if len(near) == maxInsightsPathSuggestions {
 				break
@@ -212,89 +225,84 @@ func unknownInsightsPathMessage(spec *insightsspec.Spec, rawPath, path string) s
 	return msg + " Similar routes: " + strings.Join(near, ", ") + ". Describe one of them, or call explore_lfx_insights with search."
 }
 
-func formatPathParams(params map[string]string) string {
-	names := make([]string, 0, len(params))
-	for name := range params {
-		names = append(names, name)
+// boundPathParams skips a value that is the template's own placeholder, so
+// describing a template does not claim it matched a concrete path.
+func boundPathParams(values map[string]string) string {
+	names := make([]string, 0, len(values))
+	for name, value := range values {
+		if value != "{"+name+"}" {
+			names = append(names, name)
+		}
 	}
 	sort.Strings(names)
 	pairs := make([]string, 0, len(names))
 	for _, name := range names {
-		pairs = append(pairs, name+"="+params[name])
+		pairs = append(pairs, name+"="+values[name])
 	}
 	return strings.Join(pairs, ", ")
 }
 
-func sortedParameters(params []insightsspec.Parameter) []insightsspec.Parameter {
-	rank := func(p insightsspec.Parameter) int {
-		switch {
-		case p.In == "path":
-			return 0
-		case p.Required:
-			return 1
-		default:
-			return 2
-		}
+func describedParams(route *insightsRoute) []insightsParam {
+	pathNames := make([]string, 0, len(route.pathParams))
+	for name := range route.pathParams {
+		pathNames = append(pathNames, name)
 	}
-	out := slices.Clone(params)
-	sort.SliceStable(out, func(i, j int) bool { return rank(out[i]) < rank(out[j]) })
-	return out
+	sort.Strings(pathNames)
+	params := make([]insightsParam, 0, len(pathNames)+len(route.queryParams))
+	for _, name := range pathNames {
+		params = append(params, route.pathParams[name])
+	}
+	query := slices.Clone(route.queryParams)
+	sort.SliceStable(query, func(i, j int) bool { return query[i].Required && !query[j].Required })
+	return append(params, query...)
 }
 
-func parameterTraits(p insightsspec.Parameter) []string {
+func parameterTraits(p insightsParam) []string {
 	traits := []string{p.In}
 	if p.Required {
 		traits = append(traits, "required")
 	}
-	if p.Schema == nil {
-		return traits
-	}
-	traits = append(traits, schemaTypeName(p.Schema))
+	traits = append(traits, insightsTypeName(&p.Schema))
 	if p.Schema.Format != "" {
 		traits = append(traits, p.Schema.Format)
 	}
 	if len(p.Schema.Enum) > 0 {
-		traits = append(traits, "one of: "+joinValues(p.Schema.Enum))
+		traits = append(traits, "one of: "+strings.Join(insightsEnumStrings(p.Schema.Enum), ", "))
 	}
-	if r := numericRange(p.Schema); r != "" {
+	if r := numericRange(&p.Schema); r != "" {
 		traits = append(traits, r)
 	}
 	if p.Schema.Default != nil {
-		traits = append(traits, "default "+formatValue(p.Schema.Default))
+		traits = append(traits, "default "+formatDefault(p.Schema.Default))
 	}
 	return traits
 }
 
-func schemaTypeName(s *insightsspec.Schema) string {
+func insightsTypeName(s *insightsSchema) string {
 	if s.Type == "array" && s.Items != nil && s.Items.Type != "" {
 		return "array of " + s.Items.Type
+	}
+	if s.Type == "" {
+		return "any"
 	}
 	return s.Type
 }
 
-func numericRange(s *insightsspec.Schema) string {
+func numericRange(s *insightsSchema) string {
 	switch {
 	case s.Minimum != nil && s.Maximum != nil:
-		return formatValue(*s.Minimum) + " to " + formatValue(*s.Maximum)
+		return insightsFormatNumber(*s.Minimum) + " to " + insightsFormatNumber(*s.Maximum)
 	case s.Minimum != nil:
-		return ">= " + formatValue(*s.Minimum)
+		return ">= " + insightsFormatNumber(*s.Minimum)
 	case s.Maximum != nil:
-		return "<= " + formatValue(*s.Maximum)
+		return "<= " + insightsFormatNumber(*s.Maximum)
 	}
 	return ""
 }
 
-func joinValues(values []any) string {
-	parts := make([]string, 0, len(values))
-	for _, v := range values {
-		parts = append(parts, formatValue(v))
-	}
-	return strings.Join(parts, ", ")
-}
-
-func formatValue(v any) string {
-	if f, ok := v.(float64); ok {
-		return strconv.FormatFloat(f, 'f', -1, 64)
+func formatDefault(v any) string {
+	if n, ok := v.(float64); ok {
+		return insightsFormatNumber(n)
 	}
 	return fmt.Sprint(v)
 }
@@ -310,7 +318,7 @@ func writeDescription(b *strings.Builder, description string) {
 // writeSchemaFields flattens an object schema into one line per field, named
 // by its path from the response root (data[].name), so nested fields read
 // without indentation the model would have to track.
-func writeSchemaFields(b *strings.Builder, prefix string, s *insightsspec.Schema) {
+func writeSchemaFields(b *strings.Builder, prefix string, s *insightsSchema) {
 	names := make([]string, 0, len(s.Properties))
 	for name := range s.Properties {
 		names = append(names, name)
@@ -322,12 +330,12 @@ func writeSchemaFields(b *strings.Builder, prefix string, s *insightsspec.Schema
 			continue
 		}
 		fullName := prefix + name
-		traits := []string{schemaTypeName(field)}
+		traits := []string{insightsTypeName(field)}
 		if field.Format != "" {
 			traits = append(traits, field.Format)
 		}
 		if len(field.Enum) > 0 {
-			traits = append(traits, "one of: "+joinValues(field.Enum))
+			traits = append(traits, "one of: "+strings.Join(insightsEnumStrings(field.Enum), ", "))
 		}
 		if field.Nullable {
 			traits = append(traits, "nullable")

@@ -1,7 +1,7 @@
 # Copyright The Linux Foundation and each contributor to LFX.
 # SPDX-License-Identifier: MIT
 
-.PHONY: all build clean check fmt vet lint test test-coverage run help deps install-tools docker-build ko-build megalinter insights-openapi
+.PHONY: all build clean check fmt vet lint test test-coverage run help deps install-tools docker-build ko-build megalinter
 
 # Build variables
 BINARY_NAME=lfx-mcp-server
@@ -115,11 +115,6 @@ megalinter:
 	docker pull $(MEGALINTER_IMAGE)
 	docker run --rm --platform linux/amd64 -e GOTOOLCHAIN=auto -v '$(CURDIR):/tmp/lint:rw' $(MEGALINTER_IMAGE)
 
-# Refresh the embedded LFX Insights OpenAPI snapshot (needs node and pnpm).
-INSIGHTS_REF ?= main
-insights-openapi:
-	./scripts/refresh-insights-openapi.sh $(INSIGHTS_REF)
-
 # Show help
 help:
 	@echo "Available targets:"
@@ -138,5 +133,4 @@ help:
 	@echo "  docker-build   - Build Docker image"
 	@echo "  ko-build       - Build ko image locally with :local tag"
 	@echo "  megalinter     - Run MegaLinter locally via Docker"
-	@echo "  insights-openapi - Refresh the embedded LFX Insights OpenAPI snapshot (INSIGHTS_REF=main)"
 	@echo "  help           - Show this help message"

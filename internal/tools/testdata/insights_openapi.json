@@ -9,6 +9,9 @@
     "/v1-alpha/projects": {
       "get": {
         "summary": "List projects",
+        "tags": [
+          "Projects"
+        ],
         "description": "Returns the projects in Insights, one page at a time, with the fields `GET /v1-alpha/projects/{slug}` returns. `sourceId` is the identifier of each project in LFX. `search` keeps the projects whose name contains it, ignoring case. `sourceId` keeps the project with that LFX identifier, so a caller holding an LFX project can find it in Insights; the page is empty when no project has it. Projects are sorted by `name`, and those with the same name by an internal ID, so they keep their order from one page to the next. Pages follow position, as the Pagination guide describes, and a cursor keeps its position when `pageSize` changes.",
         "parameters": [
           {
@@ -56,7 +59,182 @@
         ],
         "responses": {
           "200": {
-            "description": "Successful response."
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data",
+                    "pageSize",
+                    "nextCursor"
+                  ],
+                  "properties": {
+                    "data": {
+                      "description": "Up to `pageSize` projects, sorted by `name`. Empty when none match.",
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "required": [
+                          "slug",
+                          "name",
+                          "sourceId",
+                          "description",
+                          "logoUrl",
+                          "softwareValue",
+                          "tags",
+                          "maturity",
+                          "links",
+                          "repositories",
+                          "connectedPlatforms"
+                        ],
+                        "properties": {
+                          "slug": {
+                            "description": "Project slug, as used in the request path.",
+                            "type": "string"
+                          },
+                          "name": {
+                            "description": "Display name of the project.",
+                            "type": "string"
+                          },
+                          "sourceId": {
+                            "type": "string",
+                            "nullable": true,
+                            "description": "Identifier of the project in LFX. Null when it has none."
+                          },
+                          "description": {
+                            "type": "string",
+                            "nullable": true,
+                            "description": "Short description of the project. Null when it has none."
+                          },
+                          "logoUrl": {
+                            "type": "string",
+                            "nullable": true,
+                            "description": "URL of the project logo. Null when it has none."
+                          },
+                          "softwareValue": {
+                            "type": "number",
+                            "nullable": true,
+                            "description": "Estimated cost to rebuild the project software, in US dollars. Null when it has not been estimated."
+                          },
+                          "tags": {
+                            "description": "Keywords that describe the project.",
+                            "type": "array",
+                            "items": {
+                              "type": "string"
+                            }
+                          },
+                          "maturity": {
+                            "type": "string",
+                            "nullable": true,
+                            "description": "Maturity level the project foundation assigns, such as `Graduated` or `Incubating`. Null when it has none."
+                          },
+                          "links": {
+                            "description": "Links to the project elsewhere.",
+                            "type": "object",
+                            "required": [
+                              "website",
+                              "linkedin",
+                              "github",
+                              "twitter"
+                            ],
+                            "properties": {
+                              "website": {
+                                "type": "string",
+                                "nullable": true,
+                                "description": "Project website URL. Null when it has none."
+                              },
+                              "linkedin": {
+                                "type": "string",
+                                "nullable": true,
+                                "description": "LinkedIn page URL. Null when it has none."
+                              },
+                              "github": {
+                                "type": "string",
+                                "nullable": true,
+                                "description": "GitHub organization or repository URL. Null when it has none."
+                              },
+                              "twitter": {
+                                "type": "string",
+                                "nullable": true,
+                                "description": "X (Twitter) profile URL. Null when it has none."
+                              }
+                            }
+                          },
+                          "repositories": {
+                            "description": "Repositories that belong to the project. Archived and excluded URLs that are not project repositories are left out.",
+                            "type": "array",
+                            "items": {
+                              "type": "object",
+                              "required": [
+                                "url",
+                                "name",
+                                "score",
+                                "rank",
+                                "licenses",
+                                "archived",
+                                "excluded"
+                              ],
+                              "properties": {
+                                "url": {
+                                  "description": "Repository URL. Pass it in `repos` on the Development endpoints.",
+                                  "type": "string"
+                                },
+                                "name": {
+                                  "description": "Display name, as the Insights UI shows it: `owner/repo` for a GitHub repository, a shortened path for a Gerrit `/c/` or `/q/project:` URL, and the URL for any other.",
+                                  "type": "string"
+                                },
+                                "score": {
+                                  "type": "number",
+                                  "nullable": true,
+                                  "description": "Score of the repository among ranked open source repositories, from 0 to 1. Null when the repository is not ranked."
+                                },
+                                "rank": {
+                                  "type": "number",
+                                  "nullable": true,
+                                  "description": "Position of the repository by `score` across all ranked repositories, 1 being the highest. Null when the repository is not ranked."
+                                },
+                                "licenses": {
+                                  "description": "SPDX identifiers of the licenses found in the repository.",
+                                  "type": "array",
+                                  "items": {
+                                    "type": "string"
+                                  }
+                                },
+                                "archived": {
+                                  "description": "Whether the repository is archived.",
+                                  "type": "boolean"
+                                },
+                                "excluded": {
+                                  "description": "Whether the repository is excluded from the project health score and its metrics.",
+                                  "type": "boolean"
+                                }
+                              }
+                            }
+                          },
+                          "connectedPlatforms": {
+                            "description": "Platforms the project has data from. Pass one in `platform` on the Development endpoints.",
+                            "type": "array",
+                            "items": {
+                              "type": "string"
+                            }
+                          }
+                        }
+                      }
+                    },
+                    "pageSize": {
+                      "description": "Page size of this response: the `pageSize` sent, or 50 when it was omitted.",
+                      "type": "integer"
+                    },
+                    "nextCursor": {
+                      "type": "string",
+                      "nullable": true,
+                      "description": "Pass it as `cursor` to get the next page. Null on the last page."
+                    }
+                  }
+                }
+              }
+            }
           }
         }
       }
@@ -64,6 +242,9 @@
     "/v1-alpha/projects/{slug}": {
       "get": {
         "summary": "Get a project",
+        "tags": [
+          "Projects"
+        ],
         "description": "Returns the project name, its repositories and its connected platforms, plus the About section of the Overview tab: description, logo, software value, tags, maturity and links. Use the repository URLs and platforms as the `repos` and `platform` values on the Development endpoints.",
         "parameters": [
           {
@@ -78,7 +259,215 @@
         ],
         "responses": {
           "200": {
-            "description": "Successful response."
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "slug",
+                    "name",
+                    "sourceId",
+                    "description",
+                    "logoUrl",
+                    "softwareValue",
+                    "tags",
+                    "maturity",
+                    "links",
+                    "repositories",
+                    "connectedPlatforms"
+                  ],
+                  "properties": {
+                    "slug": {
+                      "description": "Project slug, as used in the request path.",
+                      "type": "string"
+                    },
+                    "name": {
+                      "description": "Display name of the project.",
+                      "type": "string"
+                    },
+                    "sourceId": {
+                      "type": "string",
+                      "nullable": true,
+                      "description": "Identifier of the project in LFX. Null when it has none."
+                    },
+                    "description": {
+                      "type": "string",
+                      "nullable": true,
+                      "description": "Short description of the project. Null when it has none."
+                    },
+                    "logoUrl": {
+                      "type": "string",
+                      "nullable": true,
+                      "description": "URL of the project logo. Null when it has none."
+                    },
+                    "softwareValue": {
+                      "type": "number",
+                      "nullable": true,
+                      "description": "Estimated cost to rebuild the project software, in US dollars. Null when it has not been estimated."
+                    },
+                    "tags": {
+                      "description": "Keywords that describe the project.",
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "maturity": {
+                      "type": "string",
+                      "nullable": true,
+                      "description": "Maturity level the project foundation assigns, such as `Graduated` or `Incubating`. Null when it has none."
+                    },
+                    "links": {
+                      "description": "Links to the project elsewhere.",
+                      "type": "object",
+                      "required": [
+                        "website",
+                        "linkedin",
+                        "github",
+                        "twitter"
+                      ],
+                      "properties": {
+                        "website": {
+                          "type": "string",
+                          "nullable": true,
+                          "description": "Project website URL. Null when it has none."
+                        },
+                        "linkedin": {
+                          "type": "string",
+                          "nullable": true,
+                          "description": "LinkedIn page URL. Null when it has none."
+                        },
+                        "github": {
+                          "type": "string",
+                          "nullable": true,
+                          "description": "GitHub organization or repository URL. Null when it has none."
+                        },
+                        "twitter": {
+                          "type": "string",
+                          "nullable": true,
+                          "description": "X (Twitter) profile URL. Null when it has none."
+                        }
+                      }
+                    },
+                    "repositories": {
+                      "description": "Repositories that belong to the project. Archived and excluded URLs that are not project repositories are left out.",
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "required": [
+                          "url",
+                          "name",
+                          "score",
+                          "rank",
+                          "licenses",
+                          "archived",
+                          "excluded"
+                        ],
+                        "properties": {
+                          "url": {
+                            "description": "Repository URL. Pass it in `repos` on the Development endpoints.",
+                            "type": "string"
+                          },
+                          "name": {
+                            "description": "Display name, as the Insights UI shows it: `owner/repo` for a GitHub repository, a shortened path for a Gerrit `/c/` or `/q/project:` URL, and the URL for any other.",
+                            "type": "string"
+                          },
+                          "score": {
+                            "type": "number",
+                            "nullable": true,
+                            "description": "Score of the repository among ranked open source repositories, from 0 to 1. Null when the repository is not ranked."
+                          },
+                          "rank": {
+                            "type": "number",
+                            "nullable": true,
+                            "description": "Position of the repository by `score` across all ranked repositories, 1 being the highest. Null when the repository is not ranked."
+                          },
+                          "licenses": {
+                            "description": "SPDX identifiers of the licenses found in the repository.",
+                            "type": "array",
+                            "items": {
+                              "type": "string"
+                            }
+                          },
+                          "archived": {
+                            "description": "Whether the repository is archived.",
+                            "type": "boolean"
+                          },
+                          "excluded": {
+                            "description": "Whether the repository is excluded from the project health score and its metrics.",
+                            "type": "boolean"
+                          }
+                        }
+                      }
+                    },
+                    "connectedPlatforms": {
+                      "description": "Platforms the project has data from. Pass one in `platform` on the Development endpoints.",
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "statusCode",
+                    "code",
+                    "error",
+                    "message",
+                    "candidates"
+                  ],
+                  "properties": {
+                    "statusCode": {
+                      "description": "The HTTP status code, 404.",
+                      "type": "integer"
+                    },
+                    "code": {
+                      "description": "Machine-readable error identifier, `not_found`.",
+                      "type": "string"
+                    },
+                    "error": {
+                      "description": "The HTTP reason phrase, `Not Found`.",
+                      "type": "string"
+                    },
+                    "message": {
+                      "description": "Human-readable explanation.",
+                      "type": "string"
+                    },
+                    "candidates": {
+                      "description": "Up to 5 projects close to the requested slug, closest first. Empty when none is close.",
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "required": [
+                          "slug",
+                          "name"
+                        ],
+                        "properties": {
+                          "slug": {
+                            "description": "Slug of a project close to the requested one.",
+                            "type": "string"
+                          },
+                          "name": {
+                            "description": "Display name of the project.",
+                            "type": "string"
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
           }
         }
       }
@@ -86,6 +475,9 @@
     "/v1-alpha/projects/{slug}/contributors/active-contributors": {
       "get": {
         "summary": "Get active contributors",
+        "tags": [
+          "Contributors"
+        ],
         "description": "Returns the number of active contributors in the period against the comparison period before it, the maintainer and reviewer counts in the period, and the active contributors per bucket. An active contributor is a person with at least one activity in the period of a kind the contribution flags select: code contributions unless `includeCodeContributions` is false, and collaborations when `includeCollaborations` is true. `repos` narrows every count to those repositories. The comparison period ends at `startDate`; its span is derived in calendar months and days, so its elapsed days can differ. Without dates the period runs from 2010-01-01 to today. The period runs from 00:00 UTC on `startDate` up to, and excluding, 00:00 UTC on `endDate`. An unknown project returns zero counts and an empty `data` list.",
         "parameters": [
           {
@@ -168,7 +560,100 @@
         ],
         "responses": {
           "200": {
-            "description": "Successful response."
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "summary",
+                    "maintainerCount",
+                    "reviewerCount",
+                    "data"
+                  ],
+                  "properties": {
+                    "summary": {
+                      "title": "ActiveContributorsSummary",
+                      "description": "Active contributors in the current period against the comparison period.",
+                      "type": "object",
+                      "required": [
+                        "current",
+                        "previous",
+                        "percentageChange",
+                        "changeValue",
+                        "periodFrom",
+                        "periodTo"
+                      ],
+                      "properties": {
+                        "current": {
+                          "description": "Active contributors in the current period (count).",
+                          "type": "integer"
+                        },
+                        "previous": {
+                          "description": "Active contributors in the comparison period, which ends at `periodFrom`, where the current period starts. Its span is derived in calendar months and days, so its elapsed days can differ from the current period (count).",
+                          "type": "integer"
+                        },
+                        "percentageChange": {
+                          "type": "number",
+                          "nullable": true,
+                          "description": "Signed percent change from previous to current. Null if previous is 0 and current is not."
+                        },
+                        "changeValue": {
+                          "description": "`current` minus `previous` (count).",
+                          "type": "integer"
+                        },
+                        "periodFrom": {
+                          "format": "date-time",
+                          "description": "Start of the current period.",
+                          "type": "string"
+                        },
+                        "periodTo": {
+                          "format": "date-time",
+                          "description": "End of the current period.",
+                          "type": "string"
+                        }
+                      }
+                    },
+                    "maintainerCount": {
+                      "description": "People listed in a maintainer file of a project repository, such as MAINTAINERS, CODEOWNERS or CONTRIBUTORS, at some point in the current period, whatever role the file gives them, contributor included (count). It counts from the maintainer files alone, so activity and the contribution flags leave it unchanged.",
+                      "type": "integer"
+                    },
+                    "reviewerCount": {
+                      "description": "People who reviewed a GitHub pull request, approved or requested changes on a GitLab merge request, or approved a Gerrit patchset in the current period (count). These reviews are code contributions, so the count is 0 when `includeCodeContributions` is false.",
+                      "type": "integer"
+                    },
+                    "data": {
+                      "description": "One entry per granularity bucket in the current period, ascending by `startDate`. The first and last buckets keep their full calendar bounds but count only activity inside the period. A bucket the pipe reports without both bounds is omitted.",
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "required": [
+                          "startDate",
+                          "endDate",
+                          "contributors"
+                        ],
+                        "properties": {
+                          "startDate": {
+                            "format": "date-time",
+                            "description": "First day of the bucket, at 00:00:00 UTC.",
+                            "type": "string"
+                          },
+                          "endDate": {
+                            "format": "date-time",
+                            "description": "Last calendar day of the bucket, at 00:00:00 UTC.",
+                            "type": "string"
+                          },
+                          "contributors": {
+                            "description": "Active contributors in the bucket (count). A person active in several buckets counts in each, so the buckets can add up to more than `summary.current`.",
+                            "type": "integer"
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
           }
         }
       }
@@ -176,6 +661,9 @@
     "/v1-alpha/collections/{slug}/contributors/active-contributors": {
       "get": {
         "summary": "Get active contributors",
+        "tags": [
+          "Collections"
+        ],
         "description": "Returns the number of active contributors in the period against the comparison period before it, the maintainer and reviewer counts in the period, and the active contributors per bucket. An active contributor is a person with at least one activity in the period of a kind the contribution flags select: code contributions unless `includeCodeContributions` is false, and collaborations when `includeCollaborations` is true. The comparison period ends at `startDate`; its span is derived in calendar months and days, so its elapsed days can differ. Without dates the period runs from 2010-01-01 to today. The period runs from 00:00 UTC on `startDate` up to, and excluding, 00:00 UTC on `endDate`. An unknown or private collection returns 404.",
         "parameters": [
           {
@@ -246,7 +734,100 @@
         ],
         "responses": {
           "200": {
-            "description": "Successful response."
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "summary",
+                    "maintainerCount",
+                    "reviewerCount",
+                    "data"
+                  ],
+                  "properties": {
+                    "summary": {
+                      "title": "ActiveContributorsSummary",
+                      "description": "Active contributors in the current period against the comparison period.",
+                      "type": "object",
+                      "required": [
+                        "current",
+                        "previous",
+                        "percentageChange",
+                        "changeValue",
+                        "periodFrom",
+                        "periodTo"
+                      ],
+                      "properties": {
+                        "current": {
+                          "description": "Active contributors in the current period (count).",
+                          "type": "integer"
+                        },
+                        "previous": {
+                          "description": "Active contributors in the comparison period, which ends at `periodFrom`, where the current period starts. Its span is derived in calendar months and days, so its elapsed days can differ from the current period (count).",
+                          "type": "integer"
+                        },
+                        "percentageChange": {
+                          "type": "number",
+                          "nullable": true,
+                          "description": "Signed percent change from previous to current. Null if previous is 0 and current is not."
+                        },
+                        "changeValue": {
+                          "description": "`current` minus `previous` (count).",
+                          "type": "integer"
+                        },
+                        "periodFrom": {
+                          "format": "date-time",
+                          "description": "Start of the current period.",
+                          "type": "string"
+                        },
+                        "periodTo": {
+                          "format": "date-time",
+                          "description": "End of the current period.",
+                          "type": "string"
+                        }
+                      }
+                    },
+                    "maintainerCount": {
+                      "description": "People listed in a maintainer file of a repository in the collection, such as MAINTAINERS, CODEOWNERS or CONTRIBUTORS, at some point in the current period, whatever role the file gives them, contributor included (count). It counts from the maintainer files alone, so activity and the contribution flags leave it unchanged.",
+                      "type": "integer"
+                    },
+                    "reviewerCount": {
+                      "description": "People who reviewed a GitHub pull request, approved or requested changes on a GitLab merge request, or approved a Gerrit patchset in the current period (count). These reviews are code contributions, so the count is 0 when `includeCodeContributions` is false.",
+                      "type": "integer"
+                    },
+                    "data": {
+                      "description": "One entry per granularity bucket in the current period, ascending by `startDate`. The first and last buckets keep their full calendar bounds but count only activity inside the period. A bucket the pipe reports without both bounds is omitted.",
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "required": [
+                          "startDate",
+                          "endDate",
+                          "contributors"
+                        ],
+                        "properties": {
+                          "startDate": {
+                            "format": "date-time",
+                            "description": "First day of the bucket, at 00:00:00 UTC.",
+                            "type": "string"
+                          },
+                          "endDate": {
+                            "format": "date-time",
+                            "description": "Last calendar day of the bucket, at 00:00:00 UTC.",
+                            "type": "string"
+                          },
+                          "contributors": {
+                            "description": "Active contributors in the bucket (count). A person active in several buckets counts in each, so the buckets can add up to more than `summary.current`.",
+                            "type": "integer"
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
           }
         }
       }
@@ -254,6 +835,9 @@
     "/v1-alpha/projects/{slug}/contributors/contributor-leaderboard": {
       "get": {
         "summary": "Get the contributor leaderboard",
+        "tags": [
+          "Contributors"
+        ],
         "description": "Returns the project's contributors ranked by their contributions in the period, most first, with each one's contribution count and share, one page at a time. Contributors with the same count are ordered by an internal contributor ID, so tied contributors keep their order from one page to the next. Pages follow rank position, as the Pagination guide describes: a contributor whose rank changes between your requests can be skipped or repeated. The period runs from 00:00 UTC on `startDate` up to, and excluding, 00:00 UTC on `endDate`; without dates it runs from 2010-01-01 to today. An unknown project returns an empty `data` list. Contributor identity fields are provisional in /v1-alpha.",
         "parameters": [
           {
@@ -373,7 +957,77 @@
         ],
         "responses": {
           "200": {
-            "description": "Successful response."
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data",
+                    "pageSize",
+                    "nextCursor"
+                  ],
+                  "properties": {
+                    "data": {
+                      "description": "Up to `pageSize` contributors, ranked by contributions, most first. An unknown project gets an empty list.",
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "required": [
+                          "name",
+                          "avatar",
+                          "contributions",
+                          "contributionPercentage",
+                          "roles",
+                          "githubHandles"
+                        ],
+                        "properties": {
+                          "name": {
+                            "description": "The contributor's display name. For a project outside the Linux Foundation, their username instead: the one from their GitHub activity, else git, else another platform.",
+                            "type": "string"
+                          },
+                          "avatar": {
+                            "description": "URL of the contributor's avatar image. An empty string when they have none.",
+                            "type": "string"
+                          },
+                          "contributions": {
+                            "description": "Contributions by the contributor in the period that match the filters (count).",
+                            "type": "integer"
+                          },
+                          "contributionPercentage": {
+                            "description": "The contributor's share of all contributions in the period that match the filters, in percent, rounded to two decimals.",
+                            "type": "number"
+                          },
+                          "roles": {
+                            "description": "Roles the contributor holds in the project's repositories, or only in `repos` when given: `maintainer` or `contributor`, as read from files such as MAINTAINERS, CODEOWNERS and CONTRIBUTORS. A role counts whatever the period, including one that has ended. Empty when they hold none.",
+                            "type": "array",
+                            "items": {
+                              "type": "string"
+                            }
+                          },
+                          "githubHandles": {
+                            "description": "The contributor's verified GitHub usernames. Empty when they have none.",
+                            "type": "array",
+                            "items": {
+                              "type": "string"
+                            }
+                          }
+                        }
+                      }
+                    },
+                    "pageSize": {
+                      "description": "Page size of this response: the `pageSize` sent, or 50 when it was omitted.",
+                      "type": "integer"
+                    },
+                    "nextCursor": {
+                      "type": "string",
+                      "nullable": true,
+                      "description": "Pass it as `cursor` to get the next page. Null on the last page."
+                    }
+                  }
+                }
+              }
+            }
           }
         }
       }
@@ -381,6 +1035,9 @@
     "/v1-alpha/projects/{slug}/security/vulnerabilities/summary": {
       "get": {
         "summary": "Get the vulnerability summary",
+        "tags": [
+          "Security"
+        ],
         "description": "Returns the headline vulnerability numbers of the project repositories. Archived repositories are left out. An unknown project returns zeros, with `daysSinceLastVuln` and `avgCvssScore` `null`.",
         "parameters": [
           {
@@ -407,7 +1064,53 @@
         ],
         "responses": {
           "200": {
-            "description": "Successful response."
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "count",
+                    "openCount",
+                    "fixedPercentage",
+                    "daysSinceLastVuln",
+                    "avgCvssScore",
+                    "ecosystems"
+                  ],
+                  "properties": {
+                    "count": {
+                      "description": "Vulnerabilities that are not `RESOLVED`, so `OPEN` and `FIX_AVAILABLE` (count).",
+                      "type": "integer"
+                    },
+                    "openCount": {
+                      "description": "Vulnerabilities that are `OPEN` (count).",
+                      "type": "integer"
+                    },
+                    "fixedPercentage": {
+                      "description": "Share of all vulnerabilities that are `RESOLVED`, from 0 to 100, two decimals.",
+                      "type": "number"
+                    },
+                    "daysSinceLastVuln": {
+                      "type": "number",
+                      "nullable": true,
+                      "description": "Whole days since the most recent vulnerability was first detected, `RESOLVED` ones included. `null` when the project has none."
+                    },
+                    "avgCvssScore": {
+                      "type": "number",
+                      "nullable": true,
+                      "description": "Average CVSS score of the vulnerabilities that are not `RESOLVED`. `null` when none has a score."
+                    },
+                    "ecosystems": {
+                      "description": "Package ecosystems with vulnerabilities, such as `npm` or `Go`, sorted.",
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    }
+                  }
+                }
+              }
+            }
           }
         }
       }
@@ -415,6 +1118,9 @@
     "/v1-alpha/projects/{slug}/security/vulnerabilities": {
       "get": {
         "summary": "List vulnerabilities",
+        "tags": [
+          "Security"
+        ],
         "description": "Returns the known vulnerabilities in the package dependencies of the project repositories, one entry per advisory and package, one page at a time. Entries are sorted by `publishedAt`, newest first unless `order` is `asc`, then by `vulnerabilityId`, then by `packageName`. Archived repositories are left out. `RESOLVED` vulnerabilities are included unless `status` filters them out. Pages follow position, as the Pagination guide describes, and a cursor keeps its position when `pageSize` changes. An unknown project returns an empty `data` list.",
         "parameters": [
           {
@@ -515,7 +1221,117 @@
         ],
         "responses": {
           "200": {
-            "description": "Successful response."
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data",
+                    "pageSize",
+                    "nextCursor"
+                  ],
+                  "properties": {
+                    "data": {
+                      "description": "Up to `pageSize` vulnerabilities, one per advisory and package. An unknown project gets an empty list.",
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "required": [
+                          "vulnerabilityId",
+                          "cveId",
+                          "packageName",
+                          "severity",
+                          "description",
+                          "ecosystem",
+                          "publishedAt",
+                          "status",
+                          "paths",
+                          "fixedVersion",
+                          "referenceLink"
+                        ],
+                        "properties": {
+                          "vulnerabilityId": {
+                            "description": "Identifier of the advisory, such as `GHSA-xxxx-xxxx-xxxx`.",
+                            "type": "string"
+                          },
+                          "cveId": {
+                            "type": "string",
+                            "nullable": true,
+                            "description": "CVE identifier of the advisory. `null` when it has none."
+                          },
+                          "packageName": {
+                            "description": "Name of the affected package.",
+                            "type": "string"
+                          },
+                          "severity": {
+                            "type": "string",
+                            "enum": [
+                              "CRITICAL",
+                              "HIGH",
+                              "MEDIUM",
+                              "LOW",
+                              "UNKNOWN"
+                            ],
+                            "description": "Severity of the vulnerability. `UNKNOWN` when the advisory gives no score."
+                          },
+                          "description": {
+                            "type": "string",
+                            "nullable": true,
+                            "description": "Summary of the advisory. `null` when it has none."
+                          },
+                          "ecosystem": {
+                            "description": "Package ecosystem, such as `npm` or `Go`.",
+                            "type": "string"
+                          },
+                          "publishedAt": {
+                            "type": "string",
+                            "format": "date-time",
+                            "nullable": true,
+                            "description": "When the advisory was published, in ISO 8601 UTC. `null` when the advisory has no date."
+                          },
+                          "status": {
+                            "type": "string",
+                            "enum": [
+                              "OPEN",
+                              "FIX_AVAILABLE",
+                              "RESOLVED"
+                            ],
+                            "description": "`OPEN` has no fixed version, `FIX_AVAILABLE` has a fixed version the project has not adopted, and `RESOLVED` is fixed in the project."
+                          },
+                          "paths": {
+                            "description": "GitHub URLs of the manifest files that pull the package in, across repositories.",
+                            "type": "array",
+                            "items": {
+                              "type": "string"
+                            }
+                          },
+                          "fixedVersion": {
+                            "type": "string",
+                            "nullable": true,
+                            "description": "First package version with the fix. `null` when none exists."
+                          },
+                          "referenceLink": {
+                            "type": "string",
+                            "nullable": true,
+                            "description": "Link to the advisory. `null` when it has none."
+                          }
+                        }
+                      }
+                    },
+                    "pageSize": {
+                      "description": "Page size of this response: the `pageSize` sent, or 50 when it was omitted.",
+                      "type": "integer"
+                    },
+                    "nextCursor": {
+                      "type": "string",
+                      "nullable": true,
+                      "description": "Pass it as `cursor` to get the next page. Null on the last page."
+                    }
+                  }
+                }
+              }
+            }
           }
         }
       }
@@ -523,6 +1339,9 @@
     "/v1-alpha/leaderboards/{type}": {
       "get": {
         "summary": "List the entries of one leaderboard",
+        "tags": [
+          "Leaderboards"
+        ],
         "description": "Returns one leaderboard with its description, metric and unit, and its entries by rank, one page at a time. `search` matches part of the entry name, ignoring case, and `collectionSlug` keeps the entries of one collection. Both filters keep the global ranks, so a filtered page can start at any rank, and `totalCount` stays the size of the whole leaderboard. Pages follow position, as the Pagination guide describes, and a cursor keeps its position when `pageSize` changes.",
         "parameters": [
           {
@@ -592,7 +1411,175 @@
         ],
         "responses": {
           "200": {
-            "description": "Successful response."
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "title": "Leaderboard",
+                  "type": "object",
+                  "required": [
+                    "type",
+                    "name",
+                    "description",
+                    "entityType",
+                    "metricLabel",
+                    "metricUnit",
+                    "eligibility",
+                    "data",
+                    "pageSize",
+                    "nextCursor"
+                  ],
+                  "properties": {
+                    "type": {
+                      "type": "string",
+                      "enum": [
+                        "contributors",
+                        "organizations",
+                        "active-contributors",
+                        "active-organizations",
+                        "commit-activity",
+                        "stars",
+                        "forks",
+                        "package-downloads",
+                        "codebase-size",
+                        "fastest-responders",
+                        "fastest-mergers",
+                        "focused-teams",
+                        "resolution-rate",
+                        "small-teams-massive-output"
+                      ],
+                      "description": "Leaderboard the entry ranks on."
+                    },
+                    "name": {
+                      "description": "Display name of the leaderboard.",
+                      "type": "string"
+                    },
+                    "description": {
+                      "description": "What the leaderboard ranks and over what period.",
+                      "type": "string"
+                    },
+                    "entityType": {
+                      "type": "string",
+                      "enum": [
+                        "project",
+                        "contributor",
+                        "organization"
+                      ],
+                      "description": "Kind of entity ranked: a project, a contributor or an organization."
+                    },
+                    "metricLabel": {
+                      "description": "Label for the ranking metric, as shown in the UI.",
+                      "type": "string"
+                    },
+                    "metricUnit": {
+                      "type": "string",
+                      "enum": [
+                        "count",
+                        "seconds",
+                        "ratio",
+                        "lines"
+                      ],
+                      "description": "Unit of `value` and `previousPeriodValue` on this leaderboard."
+                    },
+                    "eligibility": {
+                      "type": "string",
+                      "nullable": true,
+                      "description": "Restriction on which entities can rank here. Null when every entity is eligible."
+                    },
+                    "data": {
+                      "description": "Up to `pageSize` entries, by rank. Empty when no entry matches the filters.",
+                      "type": "array",
+                      "items": {
+                        "title": "LeaderboardEntry",
+                        "type": "object",
+                        "required": [
+                          "rank",
+                          "id",
+                          "name",
+                          "slug",
+                          "logoUrl",
+                          "value",
+                          "previousPeriodValue",
+                          "isLF",
+                          "status",
+                          "githubHandles",
+                          "totalCount"
+                        ],
+                        "properties": {
+                          "rank": {
+                            "minimum": 1,
+                            "description": "Position on the leaderboard, 1-based.",
+                            "type": "integer"
+                          },
+                          "id": {
+                            "description": "Identifier of the ranked entity.",
+                            "type": "string"
+                          },
+                          "name": {
+                            "description": "Display name of the ranked entity.",
+                            "type": "string"
+                          },
+                          "slug": {
+                            "type": "string",
+                            "nullable": true,
+                            "description": "Public page slug. Null for contributors, who have no public page."
+                          },
+                          "logoUrl": {
+                            "type": "string",
+                            "nullable": true,
+                            "description": "Logo or avatar URL. Null when the entity has none."
+                          },
+                          "value": {
+                            "description": "This period's metric, in the unit the type catalog's `metricUnit` gives for this leaderboard's type. Some pipe values overflow, for example fastest-mergers near 1.8e19; treat those as unreliable.",
+                            "type": "number"
+                          },
+                          "previousPeriodValue": {
+                            "description": "Same metric for the previous period, in the same unit. Can be negative from the same upstream overflow, and is unreliable there.",
+                            "type": "number"
+                          },
+                          "isLF": {
+                            "description": "Whether the project is a Linux Foundation project. Always false on the contributors and organizations leaderboards.",
+                            "type": "boolean"
+                          },
+                          "status": {
+                            "type": "string",
+                            "nullable": true,
+                            "enum": [
+                              "active",
+                              "archived",
+                              "formation",
+                              null
+                            ],
+                            "description": "Project lifecycle status. Null on the contributors and organizations leaderboards."
+                          },
+                          "githubHandles": {
+                            "description": "GitHub handles of a contributor entry. Empty for other entity types.",
+                            "type": "array",
+                            "items": {
+                              "type": "string"
+                            }
+                          },
+                          "totalCount": {
+                            "minimum": 0,
+                            "description": "Entries ranked on this leaderboard.",
+                            "type": "integer"
+                          }
+                        }
+                      }
+                    },
+                    "pageSize": {
+                      "description": "Page size of this response: the `pageSize` sent, or 50 when it was omitted.",
+                      "type": "integer"
+                    },
+                    "nextCursor": {
+                      "type": "string",
+                      "nullable": true,
+                      "description": "Pass it as `cursor` to get the next page. Null on the last page."
+                    }
+                  }
+                }
+              }
+            }
           }
         }
       }
@@ -600,6 +1587,9 @@
     "/v1-alpha/leaderboards": {
       "get": {
         "summary": "List the leaderboards with their top entries",
+        "tags": [
+          "Leaderboards"
+        ],
         "description": "Returns every leaderboard type with its description, metric and unit, and its entries ranked up to `top` (`top` at most 20). Tied ranks can return more than `top` entries. Each type reads its own latest daily snapshot, so two types can be a day apart.",
         "parameters": [
           {
@@ -617,7 +1607,176 @@
         ],
         "responses": {
           "200": {
-            "description": "Successful response."
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data"
+                  ],
+                  "properties": {
+                    "data": {
+                      "description": "Every leaderboard type, in the order the Insights leaderboards page lists them.",
+                      "type": "array",
+                      "items": {
+                        "title": "LeaderboardSummary",
+                        "type": "object",
+                        "required": [
+                          "type",
+                          "name",
+                          "description",
+                          "entityType",
+                          "metricLabel",
+                          "metricUnit",
+                          "eligibility",
+                          "entries"
+                        ],
+                        "properties": {
+                          "type": {
+                            "type": "string",
+                            "enum": [
+                              "contributors",
+                              "organizations",
+                              "active-contributors",
+                              "active-organizations",
+                              "commit-activity",
+                              "stars",
+                              "forks",
+                              "package-downloads",
+                              "codebase-size",
+                              "fastest-responders",
+                              "fastest-mergers",
+                              "focused-teams",
+                              "resolution-rate",
+                              "small-teams-massive-output"
+                            ],
+                            "description": "Leaderboard the entry ranks on."
+                          },
+                          "name": {
+                            "description": "Display name of the leaderboard.",
+                            "type": "string"
+                          },
+                          "description": {
+                            "description": "What the leaderboard ranks and over what period.",
+                            "type": "string"
+                          },
+                          "entityType": {
+                            "type": "string",
+                            "enum": [
+                              "project",
+                              "contributor",
+                              "organization"
+                            ],
+                            "description": "Kind of entity ranked: a project, a contributor or an organization."
+                          },
+                          "metricLabel": {
+                            "description": "Label for the ranking metric, as shown in the UI.",
+                            "type": "string"
+                          },
+                          "metricUnit": {
+                            "type": "string",
+                            "enum": [
+                              "count",
+                              "seconds",
+                              "ratio",
+                              "lines"
+                            ],
+                            "description": "Unit of `value` and `previousPeriodValue` on this leaderboard."
+                          },
+                          "eligibility": {
+                            "type": "string",
+                            "nullable": true,
+                            "description": "Restriction on which entities can rank here. Null when every entity is eligible."
+                          },
+                          "entries": {
+                            "description": "Top entries of the leaderboard, by rank. Empty when the latest snapshot has none.",
+                            "type": "array",
+                            "items": {
+                              "title": "LeaderboardEntry",
+                              "type": "object",
+                              "required": [
+                                "rank",
+                                "id",
+                                "name",
+                                "slug",
+                                "logoUrl",
+                                "value",
+                                "previousPeriodValue",
+                                "isLF",
+                                "status",
+                                "githubHandles",
+                                "totalCount"
+                              ],
+                              "properties": {
+                                "rank": {
+                                  "minimum": 1,
+                                  "description": "Position on the leaderboard, 1-based.",
+                                  "type": "integer"
+                                },
+                                "id": {
+                                  "description": "Identifier of the ranked entity.",
+                                  "type": "string"
+                                },
+                                "name": {
+                                  "description": "Display name of the ranked entity.",
+                                  "type": "string"
+                                },
+                                "slug": {
+                                  "type": "string",
+                                  "nullable": true,
+                                  "description": "Public page slug. Null for contributors, who have no public page."
+                                },
+                                "logoUrl": {
+                                  "type": "string",
+                                  "nullable": true,
+                                  "description": "Logo or avatar URL. Null when the entity has none."
+                                },
+                                "value": {
+                                  "description": "This period's metric, in the unit the type catalog's `metricUnit` gives for this leaderboard's type. Some pipe values overflow, for example fastest-mergers near 1.8e19; treat those as unreliable.",
+                                  "type": "number"
+                                },
+                                "previousPeriodValue": {
+                                  "description": "Same metric for the previous period, in the same unit. Can be negative from the same upstream overflow, and is unreliable there.",
+                                  "type": "number"
+                                },
+                                "isLF": {
+                                  "description": "Whether the project is a Linux Foundation project. Always false on the contributors and organizations leaderboards.",
+                                  "type": "boolean"
+                                },
+                                "status": {
+                                  "type": "string",
+                                  "nullable": true,
+                                  "enum": [
+                                    "active",
+                                    "archived",
+                                    "formation",
+                                    null
+                                  ],
+                                  "description": "Project lifecycle status. Null on the contributors and organizations leaderboards."
+                                },
+                                "githubHandles": {
+                                  "description": "GitHub handles of a contributor entry. Empty for other entity types.",
+                                  "type": "array",
+                                  "items": {
+                                    "type": "string"
+                                  }
+                                },
+                                "totalCount": {
+                                  "minimum": 0,
+                                  "description": "Entries ranked on this leaderboard.",
+                                  "type": "integer"
+                                }
+                              }
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
           }
         }
       }
@@ -625,6 +1784,9 @@
     "/v1-alpha/organizations/{slug}/metrics": {
       "get": {
         "summary": "Get organization metrics",
+        "tags": [
+          "Organizations"
+        ],
         "description": "Returns the figures in the organization page's KPI row: active contributors with their change against the previous period, maintainer roles held and projects contributed to, all over the last 730 days. The figures are recomputed once a day. An organization without code contributions or maintainer roles in the windows gets zeros. An unknown organization, or one whose affiliations are blocked, returns 404.",
         "parameters": [
           {
@@ -640,7 +1802,97 @@
         ],
         "responses": {
           "200": {
-            "description": "Successful response."
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "title": "OrganizationMetrics",
+                  "type": "object",
+                  "required": [
+                    "activeContributorCount",
+                    "previousActiveContributorCount",
+                    "activeContributorChange",
+                    "activeContributorChangePercent",
+                    "maintainerRoleCount",
+                    "criticalProjectCount"
+                  ],
+                  "properties": {
+                    "activeContributorCount": {
+                      "minimum": 0,
+                      "description": "People with code contributions (commits, pull requests and code reviews) attributed to the organization in the last 730 days (count).",
+                      "type": "integer"
+                    },
+                    "previousActiveContributorCount": {
+                      "minimum": 0,
+                      "description": "The same count for the 730 days before those, from 1460 to 731 days ago.",
+                      "type": "integer"
+                    },
+                    "activeContributorChange": {
+                      "description": "`activeContributorCount` minus `previousActiveContributorCount`. Negative when fewer people contributed in the last 730 days.",
+                      "type": "integer"
+                    },
+                    "activeContributorChangePercent": {
+                      "description": "`activeContributorChange` as a percentage of `previousActiveContributorCount`, rounded to one decimal. 0 when `previousActiveContributorCount` is 0.",
+                      "type": "number"
+                    },
+                    "maintainerRoleCount": {
+                      "minimum": 0,
+                      "description": "Maintainer roles the organization's contributors held at any point in the last 730 days, one per person and project (count).",
+                      "type": "integer"
+                    },
+                    "criticalProjectCount": {
+                      "minimum": 0,
+                      "description": "Projects the organization's contributors made code contributions to in the last 730 days (count). The organization page labels them critical projects.",
+                      "type": "integer"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "308": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "title": "OrganizationMoved",
+                  "type": "object",
+                  "required": [
+                    "statusCode",
+                    "code",
+                    "error",
+                    "message",
+                    "currentSlug"
+                  ],
+                  "properties": {
+                    "statusCode": {
+                      "type": "number",
+                      "enum": [
+                        308
+                      ]
+                    },
+                    "code": {
+                      "type": "string",
+                      "enum": [
+                        "organization_moved"
+                      ]
+                    },
+                    "error": {
+                      "description": "The HTTP reason phrase, `Permanent Redirect`.",
+                      "type": "string"
+                    },
+                    "message": {
+                      "description": "Human-readable explanation.",
+                      "type": "string"
+                    },
+                    "currentSlug": {
+                      "description": "The organization's current slug. The `Location` header points at the same endpoint with it.",
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
           }
         }
       }

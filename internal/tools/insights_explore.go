@@ -35,8 +35,8 @@ type ExploreLFXInsightsArgs struct {
 }
 
 // RegisterExploreLFXInsights registers the explore_lfx_insights tool. It is
-// not in defaultTools and newServer does not call it: the Insights tools are
-// registered together, for signed-in users only, behind the test-group gate.
+// not in defaultTools: newServer registers the Insights tools only for
+// signed-in users who pass IsMCPBetaCaller.
 func RegisterExploreLFXInsights(server *mcp.Server) {
 	mcp.AddTool(server, &mcp.Tool{
 		Name:        "explore_lfx_insights",

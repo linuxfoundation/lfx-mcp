@@ -53,7 +53,8 @@ func everyRegisteredToolName(t *testing.T) []string {
 }
 
 // listAllToolsForStaff returns the full tools/list a staff caller holding
-// both scopes sees from a server with the given tools enabled.
+// both scopes and the mcp_beta claim sees from a server with the given tools
+// enabled.
 func listAllToolsForStaff(t *testing.T, cfg Config) []*mcp.Tool {
 	t.Helper()
 	if logger == nil {
@@ -61,7 +62,7 @@ func listAllToolsForStaff(t *testing.T, cfg Config) []*mcp.Tool {
 	}
 	staff := &auth.TokenInfo{
 		Scopes: []string{tools.ScopeRead, tools.ScopeManage},
-		Extra:  map[string]any{tools.ClaimLFStaff: true},
+		Extra:  map[string]any{tools.ClaimLFStaff: true, tools.ClaimMCPBeta: true},
 	}
 	server := newServer(cfg, "test", staff)
 
@@ -89,11 +90,13 @@ func listAllToolsForStaff(t *testing.T, cfg Config) []*mcp.Tool {
 // TestNewServer_NoHostCredentialsInToolsList pins that no tool, as a client sees it in
 // tools/list, advertises meeting host keys or host credentials: not in its
 // name, title, description, input schema or output schema. It runs with every
-// tool enabled for a staff caller, so every registration branch is covered,
+// tool enabled for a staff caller in the beta, on a server with the Insights
+// API configured, so every registration branch is covered,
 // in both committee and group terminology. A tool that starts offering host
 // credentials needs a deliberate gating change in newServer and a reviewed
 // update to this test.
 func TestNewServer_NoHostCredentialsInToolsList(t *testing.T) {
+	withInsightsConfigured(t)
 	names := everyRegisteredToolName(t)
 	for _, asGroups := range []bool{false, true} {
 		listed := listAllToolsForStaff(t, Config{Tools: names, CommitteesAsGroups: asGroups})

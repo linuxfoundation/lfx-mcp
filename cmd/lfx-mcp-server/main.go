@@ -1203,6 +1203,18 @@ func newServer(cfg Config, serviceName string, callerToken *auth.TokenInfo) *mcp
 		tools.RegisterSearchLFAccounts(server)
 	}
 
+	// Insights tools: closed beta. explore_lfx_insights serves its cached
+	// spec without asking upstream who the caller is, so this gate is what
+	// keeps both tools from callers with no signed-in person behind the token.
+	if canRead && tools.IsMCPBetaCaller(callerToken) && tools.InsightsConfigured() {
+		if enabledTools["query_lfx_insights"] {
+			tools.RegisterQueryLFXInsights(server)
+		}
+		if enabledTools["explore_lfx_insights"] {
+			tools.RegisterExploreLFXInsights(server)
+		}
+	}
+
 	return server
 }
 

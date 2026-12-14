@@ -113,7 +113,8 @@ configurable per key.
 
 Once a tool handler is invoked, the server authenticates to one or more upstream LFX APIs. There
 are two distinct patterns depending on whether the upstream API supports per-user authorization
-natively.
+natively. The LFX Insights API adds a third, user-only pattern, described under "User-only token
+exchange — LFX Insights API" below.
 
 ### Custom Token Exchange (CTE) — end-user callers
 
@@ -132,6 +133,28 @@ or a static API key, there is no user identity to exchange. In this case the ser
 LFX Self Service token via a standard client credentials grant using the same M2M client — no
 CTE is performed. The upstream identity is always the MCP server itself; no user identity is
 present in the chain. This token is also cached and shared across all M2M and API-key requests.
+
+### User-only token exchange — LFX Insights API
+
+The LFX Insights API authorizes each person itself: it applies the caller's membership tier and a
+rate limit per LFID ([ADR-0027](https://github.com/linuxfoundation/insights/blob/main/api/docs/arch/adr/0027-mcp-calls-insights-api-with-token-exchange.md)).
+The server therefore exchanges the user's MCP JWT for an Insights-audience token
+(`insights_api_audience`), through the same Custom Token Exchange profile as above but with a
+second token-exchange client of its own, and sends that token to the Insights API through its
+Cloudflare Worker. The Worker and the API verify the token and read the user's LFID from it, so the
+server runs no access-check of its own, as with the native LFX Self Service tools.
+
+Unlike the LFX Self Service path, there is **no client credentials fallback**. Stdio, static
+API-key and M2M callers have no person to exchange for, and the server's own M2M identity would put
+every such caller on one shared tier and rate limit. `lfxv2.UserTokenSource` refuses them with
+`lfxv2.ErrNoUserToken` before any call to Auth0. The token source is built only in HTTP mode, and
+only when both `insights_api_url` and `insights_api_audience` are set.
+
+Exchanged tokens are cached in memory per MCP token and dropped 5 minutes before they expire.
+Concurrent calls for the same MCP token share one exchange, and a caller that cancels does not fail
+the others waiting on it. Like the other caches, each pod warms its own.
+
+Dev and staging have no Insights audience, so the real exchange first runs in production.
 
 ### Native LFX Self Service pass-through
 

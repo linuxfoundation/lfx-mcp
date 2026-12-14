@@ -51,6 +51,7 @@ func RegisterExploreLFXInsights(server *mcp.Server) {
 // handleExploreLFXInsights reads the same per-pod spec cache as
 // query_lfx_insights, so what explore lists is exactly what query accepts.
 func handleExploreLFXInsights(ctx context.Context, req *mcp.CallToolRequest, args ExploreLFXInsightsArgs) (*mcp.CallToolResult, any, error) {
+	ctx = insightsCallContext(ctx, req)
 	logger := newToolLogger(ctx, req)
 
 	cfg := insightsConfig

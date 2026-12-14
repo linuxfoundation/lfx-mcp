@@ -278,8 +278,8 @@ maintainers" is maintainer_contributions by=maintainer. Compose it here
 (code_contribution_activities by activity_project_id__member_display_name,
 spine-scoped, trailing 365 days) only for a slice the switches cannot
 express. Display names are not identity keys — for identity-stable answers
-use lens (member_id); say which. Follow-ups: organizations (contributions
-by=org) or headcount (contributors by=org), projects likewise.
+use lens (member_id); say which. Follow-ups: organizations by volume
+(contributions by=org) or headcount (contributors by=org), projects likewise.
 
 11. MAINTAINERS. One project: maintainer_key__project_slug ('k8s' returns the
 real roster; cm_project_grandparents_slug = 'k8s' returns ZERO — the cm_*
@@ -503,22 +503,25 @@ kind: group by poll_vote__committee_type_bucket.
 
 21. WEBINARS. webinar_count, webinar_registrations, webinar_attendees,
 unique_webinar_registrants, unique_webinar_attendees (do not add) and
-webinar_attendance_rate (attended / registered, in [0, 1]). ALWAYS group by or filter
-webinar_attendance__source_system: 'bevy' overlaps event registrations, so never add
-them to event figures. By foundation: project__foundation_slug.
+webinar_attendance_rate (attended / registered, in [0, 1]). ALWAYS group by or
+filter webinar_attendance__source_system: 'bevy' overlaps event registrations, so
+never add them to event figures; bound metric_time at both ends (future 'bevy'
+webinars are included). By foundation: project__foundation_slug.
 
 22. EASYCLA. cla_signatures, cla_corporate_signatures, cla_individual_signatures,
 cla_employee_acknowledgements, cla_signers, cla_signing_companies, cla_groups. Group
-by easycla_signature__cla_group_name (beside easycla_signature__cla_group_id: names
-repeat) or easycla_signature__company_name (per-group company counts sum past the total); one project:
-easycla_signature__cla_group_project_paths LIKE '%/<slug>/%'. cla_groups has only
-cla_group__* dimensions: it shares no company or group grouping with the rest.
+by easycla_signature__cla_group_name (with easycla_signature__cla_group_id: names
+repeat; companies per group sum past the total) or easycla_signature__company_name;
+one project: easycla_signature__cla_group_project_paths LIKE '%/<slug>/%'. cla_groups
+has only cla_group__* dimensions: group it by cla_group__cla_group_name; the project
+filter does not apply.
 
-23. PROJECT MATURITY. project__project_admin_category (on pcc_project_count) mixes maturity stages (Sandbox, Incubating, Graduated,
-Early Adoption, Growth, Mature, Impact, Adopted, At-Large) with governance kinds and
-lifecycle states, and most projects are NULL: filter to the stages with IN, never group
-the raw column or read NULL as a stage. Beside project__health_score_category_v2 it is
-the maturity by health table; project__project_status is formation, not maturity.
+23. PROJECT MATURITY. project__project_admin_category (on pcc_project_count) mixes
+maturity stages (Sandbox, Incubating, Graduated, Early Adoption, Growth, Mature,
+Impact, Adopted, At-Large) with governance kinds and lifecycle states, and most
+projects are NULL: filter to the stages with IN, never group the raw column or read
+NULL as a stage. Beside project__health_score_category_v2 it is the maturity by
+health table; project__project_status is formation, not maturity.
 
 ## Worked examples (verified live)
 

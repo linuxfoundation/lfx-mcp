@@ -929,6 +929,10 @@ func TestMeetingStandardMetricsGuidanceAndRouting(t *testing.T) {
 		"(One-call standard metric: metric=meeting_attendance by=foundation_meeting_type start_date=2025-12-10 end_date=2026-12-09)",
 		"(For all meeting types by company, one-call standard metric: metric=meeting_attendance by=org project=cncf subsidiaries=combined start_date=2025-12-10 end_date=2026-12-09)",
 		"Never route a committee-seats question to this layer or query_lfx_lens: the committee tools answer seats.",
+		// Pins moved here when recipe 12 and recipe 15 became pointers to them.
+		"The standard metrics meeting_attendance and meetings cover the recurring totals: prefer them",
+		"(committee name, committee type, meeting name, invitee role or voting status, has_attendance, a project subtree below foundation level, or a two-way split they lack)",
+		"the parameters, their defaults and the groupings are in read_lfx_standard_metrics_guidance",
 	} {
 		if !strings.Contains(sl, want) {
 			t.Errorf("semantic layer guidance missing %q", want)
@@ -980,9 +984,9 @@ func TestStandardMetricsGuidanceMeetingAttendanceRate(t *testing.T) {
 func TestSemanticLayerGuidanceNewRecipes(t *testing.T) {
 	sl := strings.Join(strings.Fields(semanticLayerGuidance), " ")
 	recipes := map[string][]string{
-		"19. MAILING LISTS":    {"current_mailing_list_subscribers", "new_mailing_list_subscribers", "mailing_list_messages", "active_mailing_lists", "project__foundation_slug", "search_mailing_lists"},
+		"19. MAILING LISTS":    {"current_mailing_list_subscribers", "new_mailing_list_subscribers", "mailing_list_messages", "active_mailing_lists", "as-of-today snapshot: NO metric_time window", "project__foundation_slug", "search_mailing_lists"},
 		"20. POLL VOTES":       {"polls_count", "poll_vote_invitations", "poll_votes_cast", "poll_abstentions", "unique_poll_voters", "poll_participation_rate", "poll_vote__committee_type_bucket"},
-		"21. WEBINARS":         {"webinar_count", "webinar_registrations", "webinar_attendees", "unique_webinar_registrants", "unique_webinar_attendees", "webinar_attendance_rate", "project__foundation_slug"},
+		"21. WEBINARS":         {"webinar_count", "webinar_registrations", "webinar_attendees", "unique_webinar_registrants", "unique_webinar_attendees", "webinar_attendance_rate", "webinar_attendance__source_system", "project__foundation_slug"},
 		"22. EASYCLA":          {"cla_signatures", "cla_corporate_signatures", "cla_individual_signatures", "cla_employee_acknowledgements", "cla_signers", "cla_signing_companies", "cla_groups", "easycla_signature__cla_group_name", "easycla_signature__company_name"},
 		"23. PROJECT MATURITY": {"project__project_admin_category", "pcc_project_count", "project__health_score_category_v2"},
 	}
@@ -1014,7 +1018,7 @@ func TestSemanticLayerGuidanceNewRecipes(t *testing.T) {
 		"mixes maturity stages",
 		"never group the raw column or read NULL as a stage",
 		// the join trap
-		"cla_groups has only cla_group__* dimensions",
+		"cla_groups has only cla_group__* dimensions: group it by cla_group__cla_group_name; the project filter does not apply",
 		// routing
 		"Mailing lists, poll votes, webinars, EasyCLA and project maturity have no standard-metric family: recipes 19-23",
 		"the attendance rate is meeting_attendance_rate (invited who attended / invited, in [0, 1], excludes walk-ins, NULL with no invitees)",

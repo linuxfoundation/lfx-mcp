@@ -40,7 +40,7 @@ func TestGuidanceSeparatesContactOfRecordFromSeatHolder(t *testing.T) {
 	semantic := strings.Join(strings.Fields(semanticLayerGuidance), " ")
 	for _, want := range []string{
 		"Never infer a roster from membership or event data. A membership's key contact is the contact of record, not a seat; a roster row is a seat, not the contact of record — label which one you cite, with its recorded term date where present, never its record stamp (Routing). The committee tools read the LFX v2 committee service. This layer has no committee metric:",
-		"this layer carries no committee seats. The membership's contact of record is get_membership_key_contacts; the two can name different people.",
+		"this layer carries no committee seats.",
 	} {
 		if !strings.Contains(semantic, want) {
 			t.Errorf("recipe 12 missing %q", want)

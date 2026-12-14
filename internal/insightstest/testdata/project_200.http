@@ -1,0 +1,12 @@
+# GET /v1-alpha/projects/kubernetes, answered by the Insights API through the Worker.
+# Hand-made. Body: api/tests/project-endpoint.test.ts ("returns the name,
+# repositories, connected platforms and About fields") in linuxfoundation/insights.
+# Rate limit headers: api/src/rate-limit.ts and api/tests/rate-limit.test.ts.
+# Replace with a recorded response: see README.md.
+HTTP/1.1 200 OK
+content-type: application/json; charset=utf-8
+x-ratelimit-limit: 5
+x-ratelimit-remaining: 4
+x-ratelimit-reset: 1
+
+{"slug":"kubernetes","name":"Kubernetes","sourceId":"a0941000002wBz9AAE","description":"Production-grade container orchestration","logoUrl":"https://example.org/k8s.png","softwareValue":1500000,"tags":["containers","orchestration"],"maturity":"Graduated","links":{"website":"https://kubernetes.io","linkedin":null,"github":"https://github.com/kubernetes","twitter":null},"repositories":[{"url":"https://github.com/kubernetes/kubernetes","name":"kubernetes/kubernetes","score":90,"rank":1,"licenses":["Apache-2.0","MIT"],"archived":false,"excluded":false},{"url":"https://github.com/kubernetes/website","name":"kubernetes/website","score":null,"rank":null,"licenses":[],"archived":true,"excluded":false}],"connectedPlatforms":["github","git"]}

@@ -1,0 +1,10 @@
+# Any path, answered by the Worker itself when the bearer is missing, invalid,
+# or a JWT from a client not on JWT_CLIENT_IDS. The request never reaches the API.
+# Hand-made. Body and headers: unauthorized() in workers/api-gateway/src/index.ts
+# in linuxfoundation/insights (Response.json sets the content type).
+# Replace with a recorded response: see README.md.
+HTTP/1.1 401 Unauthorized
+content-type: application/json
+www-authenticate: Bearer
+
+{"statusCode":401,"code":"unauthorized","error":"Unauthorized","message":"A valid personal access token or LFX access token is required"}

@@ -1,0 +1,14 @@
+# Any endpoint, past the caller's per-LFID limit per second (5 on the basic tier).
+# Hand-made. Body: RateLimitedError in api/src/lib/errors.ts, sent by Fastify's
+# default error handler. Headers: api/src/rate-limit.ts, as pinned by "reports the
+# limit, the requests left and the reset on every response" in
+# api/tests/rate-limit.test.ts in linuxfoundation/insights.
+# Replace with a recorded response: see README.md.
+HTTP/1.1 429 Too Many Requests
+content-type: application/json; charset=utf-8
+retry-after: 1
+x-ratelimit-limit: 5
+x-ratelimit-remaining: 0
+x-ratelimit-reset: 1
+
+{"statusCode":429,"code":"rate_limit_exceeded","error":"Too Many Requests","message":"Rate limit of 5 requests per second exceeded"}

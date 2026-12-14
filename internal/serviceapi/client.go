@@ -239,7 +239,9 @@ func (dt *serviceDebugTransport) RoundTrip(req *http.Request) (*http.Response, e
 	// response is handed on as if intact, so the failure only surfaces from
 	// whatever reads the body next, detached from this request. Reading first
 	// turns it into this request's error, naming the path, and hands the
-	// caller the full body.
+	// caller the full body. On a failed read the response is still handed on,
+	// with a body that fails the same way, because callers branch on its
+	// status and headers (a 401, a 429's Retry-After).
 	if resp.Body == nil {
 		resp.Body = http.NoBody
 	}
@@ -249,7 +251,10 @@ func (dt *serviceDebugTransport) RoundTrip(req *http.Request) (*http.Response, e
 	}
 	if readErr != nil {
 		dt.logger.Error("failed to read inbound response body", "error", readErr, "url", req.URL.String())
-		return nil, fmt.Errorf("reading %s response body: %w", req.URL.Path, readErr)
+		resp.Body = io.NopCloser(io.MultiReader(bytes.NewReader(body), failedRead{
+			err: fmt.Errorf("reading %s response body: %w", req.URL.Path, readErr),
+		}))
+		return resp, nil
 	}
 	resp.Body = io.NopCloser(bytes.NewReader(body))
 
@@ -264,4 +269,12 @@ func (dt *serviceDebugTransport) RoundTrip(req *http.Request) (*http.Response, e
 	resp.Body = io.NopCloser(bytes.NewReader(body))
 
 	return resp, nil
+}
+
+type failedRead struct {
+	err error
+}
+
+func (f failedRead) Read([]byte) (int, error) {
+	return 0, f.err
 }

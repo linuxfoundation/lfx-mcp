@@ -13,13 +13,17 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/linuxfoundation/lfx-mcp/internal/lfxv2"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
 func exploreInsights(t *testing.T, args ExploreLFXInsightsArgs) (string, bool) {
 	t.Helper()
-	res, _, err := handleExploreLFXInsights(context.Background(), &mcp.CallToolRequest{}, args)
+	return exploreInsightsAs(t, insightsCaller(), args)
+}
+
+func exploreInsightsAs(t *testing.T, req *mcp.CallToolRequest, args ExploreLFXInsightsArgs) (string, bool) {
+	t.Helper()
+	res, _, err := handleExploreLFXInsights(context.Background(), req, args)
 	if err != nil {
 		t.Fatalf("handler returned a protocol error: %v", err)
 	}
@@ -86,7 +90,7 @@ func TestExploreLFXInsightsRegistration(t *testing.T) {
 }
 
 func TestExploreLFXInsightsResults(t *testing.T) {
-	newInsightsStub(t, fakeInsightsTokens{token: "user-token"})
+	newInsightsStub(t)
 	routeCount := len(insightsFixtureTemplates(t))
 
 	for _, tc := range []struct {
@@ -233,7 +237,7 @@ func TestExploreLFXInsightsResults(t *testing.T) {
 // without error, name every parameter and stay small enough to read in one
 // tool result.
 func TestExploreLFXInsightsDescribesEveryEndpoint(t *testing.T) {
-	newInsightsStub(t, fakeInsightsTokens{token: "user-token"})
+	newInsightsStub(t)
 	const maxDescribeBytes = 24 << 10
 	for _, template := range insightsFixtureTemplates(t) {
 		t.Run(template, func(t *testing.T) {
@@ -258,7 +262,7 @@ func TestExploreLFXInsightsDescribesEveryEndpoint(t *testing.T) {
 // one cached copy per pod and fail the same way.
 func TestExploreLFXInsightsSpecSource(t *testing.T) {
 	t.Run("shares the cached spec with query_lfx_insights", func(t *testing.T) {
-		stub := newInsightsStub(t, fakeInsightsTokens{token: "user-token"})
+		stub := newInsightsStub(t)
 		fixInsightsClock(t, testInsightsNow)
 		_, _ = exploreInsights(t, ExploreLFXInsightsArgs{})
 		_, _ = exploreInsights(t, ExploreLFXInsightsArgs{Path: "/v1-alpha/projects"})
@@ -266,24 +270,42 @@ func TestExploreLFXInsightsSpecSource(t *testing.T) {
 		if got := stub.specFetches(); got != 1 {
 			t.Errorf("fetched the spec %d times, want 1", got)
 		}
-		if got := stub.all()[0].auth; got != "Bearer user-token" {
-			t.Errorf("spec fetched with %q, want the caller's token", got)
+	})
+
+	t.Run("fetches the spec as the signed-in caller", func(t *testing.T) {
+		stub := newInsightsStub(t)
+		text, isErr := exploreInsights(t, ExploreLFXInsightsArgs{})
+		if isErr {
+			t.Fatalf("explore failed for a signed-in caller: %s", text)
+		}
+		if got := stub.auth0.exchanges(); len(got) != 1 || got[0] != insightsTestMCPToken {
+			t.Errorf("exchanged subject tokens %v, want the caller's MCP token once", got)
+		}
+		for _, req := range stub.all() {
+			if req.auth != insightsTestBearer {
+				t.Errorf("%s sent Authorization %q, want the exchanged token", req.path, req.auth)
+			}
 		}
 	})
 
-	t.Run("refuses callers without a user before any request", func(t *testing.T) {
-		stub := newInsightsStub(t, fakeInsightsTokens{err: lfxv2.ErrNoUserToken})
-		text, isErr := exploreInsights(t, ExploreLFXInsightsArgs{})
-		if !isErr || !strings.Contains(text, "signed-in") {
-			t.Fatalf("want the signed-in user error, got %s", text)
-		}
-		if got := stub.all(); len(got) != 0 {
-			t.Errorf("sent %d requests, want none", len(got))
-		}
-	})
+	for name, req := range insightsCallersWithoutAUser {
+		t.Run("refuses "+name+" before any request", func(t *testing.T) {
+			stub := newInsightsStub(t)
+			text, isErr := exploreInsightsAs(t, req, ExploreLFXInsightsArgs{})
+			if !isErr || !strings.Contains(text, "signed-in") {
+				t.Fatalf("want the signed-in user error, got %s", text)
+			}
+			if got := stub.all(); len(got) != 0 {
+				t.Errorf("sent %d requests to the API, want none", len(got))
+			}
+			if got := stub.auth0.exchanges(); len(got) != 0 {
+				t.Errorf("made %d token exchanges, want none", len(got))
+			}
+		})
+	}
 
 	t.Run("spec outage is a tool error", func(t *testing.T) {
-		stub := newInsightsStub(t, fakeInsightsTokens{token: "user-token"})
+		stub := newInsightsStub(t)
 		stub.specStatus = http.StatusServiceUnavailable
 		text, isErr := exploreInsights(t, ExploreLFXInsightsArgs{})
 		if !isErr || !strings.Contains(text, "temporarily unavailable") {

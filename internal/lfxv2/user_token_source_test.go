@@ -1,6 +1,7 @@
 // Copyright The Linux Foundation and contributors.
 // SPDX-License-Identifier: MIT
 
+// Package lfxv2 provides client utilities for interacting with LFX v2 APIs, including OAuth2 token exchange.
 package lfxv2
 
 import (
@@ -11,8 +12,10 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"strconv"
+	"sync"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/lestrrat-go/jwx/v2/jwa"
 	"github.com/lestrrat-go/jwx/v2/jwt"
@@ -30,10 +33,20 @@ type stubTokenEndpoint struct {
 
 func newStubTokenEndpoint(t *testing.T, expiresIn int) *stubTokenEndpoint {
 	t.Helper()
+	return newGatedStubTokenEndpoint(t, expiresIn, nil)
+}
+
+// newGatedStubTokenEndpoint holds every exchange until gate is closed, so a
+// test can pile up concurrent callers before any exchange completes.
+func newGatedStubTokenEndpoint(t *testing.T, expiresIn int, gate <-chan struct{}) *stubTokenEndpoint {
+	t.Helper()
 	stub := &stubTokenEndpoint{expiresIn: expiresIn}
 	stub.status.Store(http.StatusOK)
 	stub.server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		n := stub.calls.Add(1)
+		if gate != nil {
+			<-gate
+		}
 		if err := r.ParseForm(); err != nil {
 			t.Errorf("token endpoint could not parse the form: %v", err)
 		}
@@ -142,6 +155,100 @@ func TestUserTokenSource_CachesPerMCPToken(t *testing.T) {
 	}
 	if other == first || stub.calls.Load() != 2 {
 		t.Errorf("a different MCP token must get its own exchange, never another caller's token: got %q for both after %d exchanges", other, stub.calls.Load())
+	}
+}
+
+func waitForExchanges(t *testing.T, stub *stubTokenEndpoint, n int32) {
+	t.Helper()
+	deadline := time.Now().Add(5 * time.Second)
+	for stub.calls.Load() < n {
+		if time.Now().After(deadline) {
+			t.Fatalf("timed out waiting for %d exchanges, saw %d", n, stub.calls.Load())
+		}
+		time.Sleep(time.Millisecond)
+	}
+}
+
+func TestUserTokenSource_ConcurrentCallersShareOneExchange(t *testing.T) {
+	gate := make(chan struct{})
+	stub := newGatedStubTokenEndpoint(t, 3600, gate)
+	src := newTestUserTokenSource(t, stub)
+	ctx := WithMCPToken(context.Background(), signedTestJWT(t, "auth0|jdoe"))
+
+	const callers = 10
+	tokens := make(chan string, callers)
+	errs := make(chan error, callers)
+	var wg sync.WaitGroup
+	for range callers {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			token, err := src.GetToken(ctx)
+			if err != nil {
+				errs <- err
+				return
+			}
+			tokens <- token
+		}()
+	}
+
+	waitForExchanges(t, stub, 1)
+	time.Sleep(50 * time.Millisecond)
+	close(gate)
+	wg.Wait()
+	close(tokens)
+	close(errs)
+
+	for err := range errs {
+		t.Errorf("GetToken: %v", err)
+	}
+	for token := range tokens {
+		if token != "insights-token-1" {
+			t.Errorf("token = %q, want every caller to get the one shared exchange's token", token)
+		}
+	}
+	if n := stub.calls.Load(); n != 1 {
+		t.Errorf("%d exchanges for one MCP token, want 1", n)
+	}
+}
+
+func TestUserTokenSource_CancelledCallerDoesNotFailASharedExchange(t *testing.T) {
+	gate := make(chan struct{})
+	stub := newGatedStubTokenEndpoint(t, 3600, gate)
+	src := newTestUserTokenSource(t, stub)
+	mcpToken := signedTestJWT(t, "auth0|jdoe")
+
+	first, cancelFirst := context.WithCancel(WithMCPToken(context.Background(), mcpToken))
+	firstErr := make(chan error, 1)
+	go func() {
+		_, err := src.GetToken(first)
+		firstErr <- err
+	}()
+	waitForExchanges(t, stub, 1)
+
+	secondToken := make(chan string, 1)
+	secondErr := make(chan error, 1)
+	go func() {
+		token, err := src.GetToken(WithMCPToken(context.Background(), mcpToken))
+		secondToken <- token
+		secondErr <- err
+	}()
+	time.Sleep(20 * time.Millisecond)
+
+	cancelFirst()
+	if err := <-firstErr; !errors.Is(err, context.Canceled) {
+		t.Errorf("cancelled caller error = %v, want context.Canceled", err)
+	}
+
+	close(gate)
+	if err := <-secondErr; err != nil {
+		t.Fatalf("the other caller must still get the shared exchange's token: %v", err)
+	}
+	if token := <-secondToken; token != "insights-token-1" {
+		t.Errorf("token = %q, want insights-token-1", token)
+	}
+	if n := stub.calls.Load(); n != 1 {
+		t.Errorf("%d exchanges, want 1", n)
 	}
 }
 

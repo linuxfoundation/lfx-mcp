@@ -103,7 +103,8 @@ app:
   lensApiUrl: ""
   # lensApiAudience is the Auth0 resource server audience for the LFX Lens API.
   lensApiAudience: ""
-  # insightsApiUrl is the base URL of the LFX Insights API.
+  # insightsApiUrl is the base URL of the LFX Insights API, without the version path.
+  # The MCP appends /v1-alpha.
   insightsApiUrl: ""
   # insightsApiAudience is the Auth0 resource server audience for the LFX Insights API.
   # Signed-in users' MCP tokens are exchanged for this audience; M2M and API-key callers never are.

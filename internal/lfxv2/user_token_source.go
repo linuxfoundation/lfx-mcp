@@ -62,7 +62,7 @@ func (s *UserTokenSource) GetToken(ctx context.Context) (string, error) {
 	// exchange client's own timeout still bounds it.
 	shared := context.WithoutCancel(ctx)
 	result := s.inflight.DoChan(mcpToken, func() (any, error) {
-		return s.exchange(shared, mcpToken)
+		return s.cachedOrExchange(shared, mcpToken)
 	})
 	select {
 	case r := <-result:
@@ -75,7 +75,13 @@ func (s *UserTokenSource) GetToken(ctx context.Context) (string, error) {
 	}
 }
 
-func (s *UserTokenSource) exchange(ctx context.Context, mcpToken string) (string, error) {
+// cachedOrExchange checks the cache again because a caller can miss it and
+// only then start a flight, after an earlier flight already cached a token.
+func (s *UserTokenSource) cachedOrExchange(ctx context.Context, mcpToken string) (string, error) {
+	if cached, found := s.cache.Get(mcpToken); found {
+		return cached.(string), nil
+	}
+
 	resp, err := s.exchanger.ExchangeToken(ctx, mcpToken)
 	if err != nil {
 		return "", err

@@ -553,7 +553,7 @@ func TestStandardMetricsGuidanceContent(t *testing.T) {
 		"report every row the series returned, or say how many rows\nthere are and which ones you show",
 		// round 11: executive readings vs the layer's (Part E)
 		"an organization with memberships on three projects counts three times",
-		"- A breakdown by event, org, project, contributor, maintainer or course\n  returns every row, which over a long window can pass the client's result\n  size: count with by=total, then list with limit and order_by\n  (applied.truncated says when the list is partial)",
+		"- A breakdown by event, org, project, contributor, maintainer or course\n  returns every row, which can pass the client's result size: count with\n  by=total, then list with limit and order_by (applied.truncated says when\n  the list is partial)",
 		"last N years, last N months, trailing quarter",
 		"an organization that dropped one project but kept another still counts here and is not a lost member",
 		"lf_region is provisional and lists China, India and\n  Japan beside Asia Pacific",

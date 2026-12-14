@@ -330,9 +330,9 @@ member organizations across the LF today", and the offer of memberships
   subsidiaries=combined rather than from a client-side sum — for additive
   metrics too: a top-N cut hides subsidiaries a hand-sum would miss.
 - A breakdown by event, org, project, contributor, maintainer or course
-  returns every row, which over a long window can pass the client's result
-  size: count with by=total, then list with limit and order_by
-  (applied.truncated says when the list is partial).
+  returns every row, which can pass the client's result size: count with
+  by=total, then list with limit and order_by (applied.truncated says when
+  the list is partial).
 - "How many developers participated / took part / how big is the community"
   means participants (any non-bot activity, stars and forks included); name
   contributors (code only) as the narrower alternative, a different population.

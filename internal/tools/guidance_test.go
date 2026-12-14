@@ -933,7 +933,7 @@ func TestMeetingStandardMetricsGuidanceAndRouting(t *testing.T) {
 		"The standard metrics meeting_attendance and meetings cover the recurring totals: prefer them",
 		"(committee name, committee type, meeting name, invitee role or voting status, has_attendance, a project subtree below foundation level, or a two-way split they lack)",
 		"the parameters, their defaults and the groupings are in read_lfx_standard_metrics_guidance",
-		"The meeting tools take date_from and date_to, inclusive, date-only values read as UTC day boundaries, as the standard metrics read start_date and end_date",
+		"The meeting tools take date_from and date_to, inclusive, with date-only values read as UTC day boundaries, as the standard metrics read start_date and end_date",
 	} {
 		if !strings.Contains(sl, want) {
 			t.Errorf("semantic layer guidance missing %q", want)

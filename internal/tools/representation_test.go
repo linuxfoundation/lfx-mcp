@@ -28,7 +28,7 @@ func guidanceRoutingSection(t *testing.T) string {
 // TestGuidanceSeparatesContactOfRecordFromSeatHolder pins the two answers to
 // "who represents ORG": the membership's contact of record and the holder of
 // the seat are different records, and the guidance must say so where rosters
-// are routed (routing bullet, recipe 12, the seats sentence) and where the
+// are routed (routing bullet, recipe 12 pointing back to it) and where the
 // standard metrics describe organizations.
 func TestGuidanceSeparatesContactOfRecordFromSeatHolder(t *testing.T) {
 	routing := guidanceRoutingSection(t)

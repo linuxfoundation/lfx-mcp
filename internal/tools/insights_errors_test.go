@@ -1,6 +1,7 @@
 // Copyright The Linux Foundation and contributors.
 // SPDX-License-Identifier: MIT
 
+// Package tools provides MCP tool implementations for the LFX MCP server.
 package tools
 
 import (
@@ -136,6 +137,27 @@ func TestInsightsErrorResult(t *testing.T) {
 		{
 			name:    "502 from the edge with a non-JSON body",
 			resp:    insightsResponse(http.StatusBadGateway, `<html><body>502 Bad Gateway</body></html>`),
+			want:    []string{"temporarily unavailable"},
+			wantLog: "WARN",
+		},
+		{
+			name:       "401 whose body could not be read is still a 401",
+			resp:       &serviceapi.Response{StatusCode: http.StatusUnauthorized, Header: http.Header{}},
+			err:        errors.New("failed to read response body: unexpected EOF"),
+			want:       []string{"unauthorized", "retrying won't help"},
+			wantAbsent: []string{"temporarily unavailable"},
+			wantLog:    "ERROR",
+		},
+		{
+			name: "429 whose body could not be read keeps Retry-After",
+			resp: &serviceapi.Response{StatusCode: http.StatusTooManyRequests, Header: http.Header{"Retry-After": {"2"}}},
+			err:  errors.New("failed to read response body: unexpected EOF"),
+			want: []string{"Wait 2 seconds", "not in parallel"},
+		},
+		{
+			name:    "2xx whose body could not be read is a failure",
+			resp:    &serviceapi.Response{StatusCode: http.StatusOK, Header: http.Header{}},
+			err:     errors.New("failed to read response body: unexpected EOF"),
 			want:    []string{"temporarily unavailable"},
 			wantLog: "WARN",
 		},

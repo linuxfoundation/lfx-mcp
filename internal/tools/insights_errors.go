@@ -43,11 +43,14 @@ func insightsErrorResult(ctx context.Context, logger *slog.Logger, path string, 
 	if errors.Is(err, lfxv2.ErrNoUserToken) {
 		return errorResult("LFX Insights data is only available to a signed-in LFX user. Sign in to the LFX MCP with your LFID; API keys, service accounts and local stdio mode can't reach Insights.")
 	}
-	if err != nil {
+	succeeded := resp != nil && resp.StatusCode >= 200 && resp.StatusCode < 300
+	// A body that fails to read still leaves the status and headers, and a
+	// 401 or a 429's Retry-After matters more than the lost body.
+	if err != nil && (resp == nil || succeeded) {
 		logger.WarnContext(ctx, "insights API request failed", "path", path, "error", err)
 		return errorResult(insightsUnavailableMessage)
 	}
-	if resp.StatusCode >= 200 && resp.StatusCode < 300 {
+	if succeeded {
 		return nil
 	}
 

@@ -955,22 +955,19 @@ func TestMeetingStandardMetricsGuidanceAndRouting(t *testing.T) {
 // walk-ins trap that points to it.
 func TestStandardMetricsGuidanceMeetingAttendanceRate(t *testing.T) {
 	sm := strings.Join(strings.Fields(standardMetricsGuidance), " ")
-	row := ""
-	for _, line := range strings.Split(sm, "| meeting_attendance |")[1:] {
-		row = line
-		break
-	}
-	if !strings.Contains(strings.SplitN(row, " | meetings |", 2)[0], "meeting_attendance_rate") {
-		t.Error("the meeting_attendance row must list meeting_attendance_rate")
-	}
+	_, afterRow, _ := strings.Cut(sm, "| meeting_attendance |")
+	row, _, _ := strings.Cut(afterRow, " | meetings |")
 	for _, want := range []string{
-		"meeting_attendance_rate is invited people who attended / invited, in [0, 1], excludes walk-ins and is NULL with no invitees",
+		"unique_attendees, attendees_count, invited_count, meeting_attendance_rate |",
+		"meeting_attendance_rate is invited records that attended / invited records, in [0, 1], excludes walk-ins and is NULL with no invitees",
 		"never present attended/invited as a share capped at 1: use the rate",
-		"with meeting_attendance_rate for the invited share that attended",
 	} {
-		if !strings.Contains(sm, want) {
-			t.Errorf("standard metric guidance missing %q", want)
+		if !strings.Contains(row, want) {
+			t.Errorf("the meeting_attendance row is missing %q", want)
 		}
+	}
+	if !strings.Contains(sm, "with meeting_attendance_rate for the invited share that attended") {
+		t.Error("the meeting attendance worked example must mention the rate")
 	}
 	if got := strings.Count(sm, "meeting_attendance_rate"); got != 3 {
 		t.Errorf("meeting_attendance_rate appears %d times in the standard metrics guidance; want the row, the definition and one example mention", got)
@@ -984,10 +981,10 @@ func TestStandardMetricsGuidanceMeetingAttendanceRate(t *testing.T) {
 func TestSemanticLayerGuidanceNewRecipes(t *testing.T) {
 	sl := strings.Join(strings.Fields(semanticLayerGuidance), " ")
 	recipes := map[string][]string{
-		"19. MAILING LISTS":    {"current_mailing_list_subscribers", "new_mailing_list_subscribers", "mailing_list_messages", "active_mailing_lists", "as-of-today snapshot: NO metric_time window", "project__foundation_slug", "search_mailing_lists"},
-		"20. POLL VOTES":       {"polls_count", "poll_vote_invitations", "poll_votes_cast", "poll_abstentions", "unique_poll_voters", "poll_participation_rate", "poll_vote__committee_type_bucket"},
-		"21. WEBINARS":         {"webinar_count", "webinar_registrations", "webinar_attendees", "unique_webinar_registrants", "unique_webinar_attendees", "webinar_attendance_rate", "webinar_attendance__source_system", "project__foundation_slug"},
-		"22. EASYCLA":          {"cla_signatures", "cla_corporate_signatures", "cla_individual_signatures", "cla_employee_acknowledgements", "cla_signers", "cla_signing_companies", "cla_groups", "easycla_signature__cla_group_name", "easycla_signature__company_name"},
+		"19. MAILING LISTS":    {"current_mailing_list_subscribers", "new_mailing_list_subscribers", "mailing_list_messages", "active_mailing_lists", "as-of-today snapshot: NO metric_time window", "project__slug", "project__foundation_slug", "search_mailing_lists"},
+		"20. POLL VOTES":       {"polls_count", "poll_vote_invitations", "poll_votes_cast", "poll_abstentions", "unique_poll_voters", "poll_participation_rate", "poll_vote__vote_creation_ts", "poll_vote__committee_type_bucket"},
+		"21. WEBINARS":         {"webinar_count", "webinar_registrations", "webinar_attendees", "unique_webinar_registrants", "unique_webinar_attendees", "webinar_attendance_rate", "webinar_attendance__source_system", "bound metric_time at both ends", "project__foundation_slug"},
+		"22. EASYCLA":          {"cla_signatures", "cla_corporate_signatures", "cla_individual_signatures", "cla_employee_acknowledgements", "cla_signers", "cla_signing_companies", "cla_groups", "easycla_signature__cla_group_name", "easycla_signature__cla_group_id", "easycla_signature__company_name"},
 		"23. PROJECT MATURITY": {"project__project_admin_category", "pcc_project_count", "project__health_score_category_v2"},
 	}
 	for head, names := range recipes {
@@ -1018,7 +1015,7 @@ func TestSemanticLayerGuidanceNewRecipes(t *testing.T) {
 		"mixes maturity stages",
 		"never group the raw column or read NULL as a stage",
 		// the join trap
-		"cla_groups has only cla_group__* dimensions: group it by cla_group__cla_group_name; the project filter does not apply",
+		"cla_groups has only cla_group__* dimensions: group it by cla_group__cla_group_name, no project filter",
 		// routing
 		"Mailing lists, poll votes, webinars, EasyCLA and project maturity have no standard-metric family: recipes 19-23",
 		"the attendance rate is meeting_attendance_rate (invited who attended / invited, in [0, 1], excludes walk-ins, NULL with no invitees)",

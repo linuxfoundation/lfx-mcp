@@ -345,7 +345,7 @@ unverified_attendee_count; time axis metric_time = the meeting date. Say
 "attendees" only for unique_attendees and "attendances" for attendees_count;
 the attendance rate is meeting_attendance_rate (invited who attended / invited, in
 [0, 1], excludes walk-ins, NULL with no invitees), never attendees_count over
-invited_count, which walk-ins push past 1. SLICES
+invited_count, which walk-ins can push past 1. SLICES
 on the attendance model: primary_key__meeting_type (carries both a 'None'
 literal and NULL — both are untyped), primary_key__committee_type,
 primary_key__committee_name, primary_key__meeting_name, primary_key__invitee_role,
@@ -369,7 +369,7 @@ resolve) and account__is_placeholder_account = true ('Individual - No Account');
 report both, and treat a company figure as a floor. The occurrences model
 carries no account: distinct meetings a company's people attended has no named
 metric — query_lfx_lens, labelled generated SQL. The standard metrics meeting_attendance and meetings
-cover the recurring totals: prefer them (Routing lists the slices they lack). TWO ROUTES, TWO DEFINITIONS. search_past_meetings returns a paged listing. count_lfx_resources provides meeting counts and search_past_meeting_participants with count_only=true provides participant RECORD counts — not people and not attendances, since one person can hold more than one record at one occurrence; its listing's people field is the de-duplicated people. Both count tools count what the caller's identity may see, the same visibility as LFX Self Serve, and say whether the count is complete; this layer's meeting models count every meeting in the warehouse with no per-caller visibility. The two differ by design and neither is wrong. Cite a tool count as 'meetings (or participant records) visible to you' and a layer figure as 'all meetings in the warehouse'; never reconcile one against the other; prefer the tools for a project's or committee's own meeting list, details and caller-visible counts, and the layer for totals over a period — occurrences, scheduled minutes, attendees, attendances — LF-wide or by foundation, project subtree, company (attendance only), committee type or meeting type. An unscoped long-window count can time out: scope by project or committee and read month windows. On participant records, an unknown date_field or date_field=start_time returns a silent 0: they carry no start_time; created_at is the record's creation, not the meeting's. For a meeting-date window use search_past_meeting_participants with a project or committee and date_from/date_to. The meeting tools take date_from and date_to, inclusive, date-only values read as UTC days. Seats and contacts of record: Routing; this layer carries no committee seats.
+cover the recurring totals: prefer them (Routing lists the slices they lack). TWO ROUTES, TWO DEFINITIONS. search_past_meetings returns a paged listing. count_lfx_resources provides meeting counts and search_past_meeting_participants with count_only=true provides participant RECORD counts — not people and not attendances, since one person can hold more than one record at one occurrence; its listing's people field is the de-duplicated people. Both count tools count what the caller's identity may see, the same visibility as LFX Self Serve, and say whether the count is complete; this layer's meeting models count every meeting in the warehouse with no per-caller visibility. Cite a tool count as 'meetings (or participant records) visible to you' and a layer figure as 'all meetings in the warehouse'; never reconcile one against the other; prefer the tools for a project's or committee's own meeting list, details and caller-visible counts, and the layer for totals over a period LF-wide or by foundation, project subtree, company (attendance only), committee type or meeting type. An unscoped long-window count can time out: scope by project or committee and read month windows. On participant records, an unknown date_field or date_field=start_time returns a silent 0: they carry no start_time; created_at is the record's creation, not the meeting's. For a meeting-date window use search_past_meeting_participants with a project or committee and date_from/date_to. Seats and contacts of record: Routing; this layer carries no committee seats.
 
 13. REGIONS. country__* follows the person; organization_lf_region etc. follow the org's HQ.
 
@@ -490,10 +490,10 @@ ends. They are averages: never sum them, or average them again,
 across months or organisations; group by what the question compares.
 
 19. MAILING LISTS (Groups.io via crowd.dev only). current_mailing_list_subscribers
-is an as-of-today snapshot: NO metric_time window. new_mailing_list_subscribers,
+is an as-of-today snapshot: NO metric_time window (its own call). new_mailing_list_subscribers,
 mailing_list_messages (message volume IS available) and active_mailing_lists are
 windowed on activity_ts. Group by project__foundation_slug or project__slug;
-subscribers do not add across lists. One project's live lists: search_mailing_lists.
+subscribers do not add across lists or projects. One project's live lists: search_mailing_lists.
 
 20. POLL VOTES. polls_count, poll_vote_invitations, poll_votes_cast (abstentions
 included), poll_abstentions, unique_poll_voters (does not add) and
@@ -513,8 +513,7 @@ cla_employee_acknowledgements, cla_signers, cla_signing_companies, cla_groups. G
 by easycla_signature__cla_group_name (with easycla_signature__cla_group_id: names
 repeat; companies per group sum past the total) or easycla_signature__company_name;
 one project: easycla_signature__cla_group_project_paths LIKE '%/<slug>/%'. cla_groups
-has only cla_group__* dimensions: group it by cla_group__cla_group_name; the project
-filter does not apply.
+has only cla_group__* dimensions: group it by cla_group__cla_group_name, no project filter.
 
 23. PROJECT MATURITY. project__project_admin_category (on pcc_project_count) mixes
 maturity stages (Sandbox, Incubating, Graduated, Early Adoption, Growth, Mature,

@@ -45,6 +45,20 @@ func IsStaffClaimCaller(tokenInfo *auth.TokenInfo, stdio bool) bool {
 	return IsLFStaff(tokenInfo) && !IsMachineAccount(tokenInfo) && !IsAPIKeyCaller(tokenInfo)
 }
 
+// IsMCPBetaCaller reports whether tokenInfo may use the beta-gated tools: a
+// signed-in person whose token carries the mcp_beta claim as a boolean true.
+// It admits no machine account or static API key, whatever claims they
+// carry, and no request without a token, stdio included: the beta tools act
+// upstream as the signed-in person, so a caller with no person behind the
+// token has nothing for them to act as.
+func IsMCPBetaCaller(tokenInfo *auth.TokenInfo) bool {
+	if tokenInfo == nil || tokenInfo.Extra == nil {
+		return false
+	}
+	beta, ok := tokenInfo.Extra[ClaimMCPBeta].(bool)
+	return ok && beta && !IsMachineAccount(tokenInfo) && !IsAPIKeyCaller(tokenInfo)
+}
+
 // IsAPIKeyCaller reports whether the request was authenticated with a static
 // API key (lfxauth.APIKeyAuthExtraKey). Such callers are LF-configured service
 // integrations that act upstream with the M2M token.

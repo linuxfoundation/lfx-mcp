@@ -1423,10 +1423,7 @@ func runHTTPServer(cfg Config, otelCfg localOtel.Config, otelShutdown func(conte
 				extra[lfxauth.MachineAccountExtraKey] = true
 			}
 
-			// Extract lf_staff custom claim for service tool authorization (LFX Lens).
-			if staffClaim, ok := token.Get(tools.ClaimLFStaff); ok {
-				extra[tools.ClaimLFStaff] = staffClaim
-			}
+			copyGateClaims(token, extra)
 
 			// Extract the e-mail claim: people tools match the caller's own
 			// registrant and participant records on it, as LFX Self Serve does.

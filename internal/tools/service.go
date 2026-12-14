@@ -20,6 +20,12 @@ import (
 // membership (lf-staff group). Uses the lfxPrefix namespace per convention.
 const ClaimLFStaff = "http://lfx.dev/claims/lf_staff"
 
+// ClaimMCPBeta is the namespaced JWT claim that admits a signed-in person to
+// the tools still in a closed beta. The CustomClaims Auth0 Action sets it
+// from LDAP group membership, as it does ClaimLFStaff, so membership is
+// managed outside this server and takes effect when the token refreshes.
+const ClaimMCPBeta = "http://lfx.dev/claims/mcp_beta"
+
 // AnonymousUserID is the sentinel user ID used when no authenticated user is
 // present (e.g., stdio mode). Matches the convention used across LFX services
 // such as Heimdall.

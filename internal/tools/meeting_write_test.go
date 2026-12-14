@@ -4,7 +4,10 @@
 package tools
 
 import (
+	"bytes"
+	"context"
 	"encoding/json"
+	"log/slog"
 	"net/http"
 	"os"
 	"reflect"
@@ -147,6 +150,68 @@ func TestCreateMeeting_RejectsBadInputWithoutCallingAPI(t *testing.T) {
 			}
 			if n := len(api.Requests()); n != 0 {
 				t.Errorf("invalid input must not reach the API, saw %d requests", n)
+			}
+		})
+	}
+}
+
+// TestValidateMeetingSchedule_AcceptsIANAZones pins that the schedule check
+// accepts real IANA zone names, not only UTC. The server binary embeds the
+// zone database (cmd/lfx-mcp-server imports time/tzdata), because the
+// published image has no zone files.
+func TestValidateMeetingSchedule_AcceptsIANAZones(t *testing.T) {
+	for _, zone := range []string{"UTC", "America/Los_Angeles", "America/New_York", "Europe/Madrid", "Asia/Kolkata"} {
+		if msg := validateMeetingSchedule("2026-12-01T16:00:00Z", zone, "private"); msg != "" {
+			t.Errorf("zone %q rejected: %s", zone, msg)
+		}
+	}
+}
+
+// TestMeetingWriteTools_LogTheRejectionReason pins that every meeting write
+// tool writes the reason it refused its input to the server log, with the
+// tool's name, so the logs show what the caller was told.
+func TestMeetingWriteTools_LogTheRejectionReason(t *testing.T) {
+	cases := map[string]func(ctx context.Context) *mcp.CallToolResult{
+		"create_meeting": func(ctx context.Context) *mcp.CallToolResult {
+			res, _, _ := handleCreateMeeting(ctx, stubCallToolRequest(), CreateMeetingArgs{
+				ProjectUID: "p", Title: "T", StartTime: "2026-12-01T16:00:00Z", Duration: 30, Timezone: "Eastern", Visibility: "private",
+			})
+			return res
+		},
+		"update_meeting": func(ctx context.Context) *mcp.CallToolResult {
+			res, _, _ := handleUpdateMeeting(ctx, stubCallToolRequest(), UpdateMeetingArgs{MeetingID: writeMeetingID, Title: strPtr(" ")})
+			return res
+		},
+		"delete_meeting": func(ctx context.Context) *mcp.CallToolResult {
+			res, _, _ := handleDeleteMeeting(ctx, stubCallToolRequest(), DeleteMeetingArgs{})
+			return res
+		},
+		"add_meeting_registrant": func(ctx context.Context) *mcp.CallToolResult {
+			res, _, _ := handleAddMeetingRegistrant(ctx, stubCallToolRequest(), AddMeetingRegistrantArgs{MeetingID: writeMeetingID, Email: "not-an-address", FirstName: "A", LastName: "B"})
+			return res
+		},
+	}
+	for tool, call := range cases {
+		t.Run(tool, func(t *testing.T) {
+			api := setupMeetingWriteTest(t)
+			var buf bytes.Buffer
+			ctx := WithLogger(fullViewCtx(), slog.New(slog.NewJSONHandler(&buf, nil)))
+			res := call(ctx)
+			if !res.IsError {
+				t.Fatalf("want a tool error, got %s", allResultText(t, res))
+			}
+			if n := len(api.Requests()); n != 0 {
+				t.Errorf("invalid input must not reach the API, saw %d requests", n)
+			}
+			var rec map[string]any
+			if err := json.Unmarshal(bytes.TrimSpace(buf.Bytes()), &rec); err != nil {
+				t.Fatalf("want exactly one JSON log record, got %q: %v", buf.String(), err)
+			}
+			want := map[string]any{"level": "WARN", "msg": "meeting tool input rejected", "tool": tool, "reason": strings.TrimSpace(allResultText(t, res))}
+			for k, v := range want {
+				if rec[k] != v {
+					t.Errorf("log record %s = %v, want %v", k, rec[k], v)
+				}
 			}
 		})
 	}

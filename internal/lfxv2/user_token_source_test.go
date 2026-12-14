@@ -212,6 +212,31 @@ func TestUserTokenSource_ConcurrentCallersShareOneExchange(t *testing.T) {
 	}
 }
 
+// A caller can miss the cache, then start a flight only after an earlier
+// flight for the same MCP token has finished and cached its token. The flight
+// must reuse that token instead of exchanging again.
+func TestUserTokenSource_FlightReusesATokenCachedAfterTheCacheMiss(t *testing.T) {
+	stub := newStubTokenEndpoint(t, 3600)
+	src := newTestUserTokenSource(t, stub)
+	mcpToken := signedTestJWT(t, "auth0|jdoe")
+
+	first, err := src.GetToken(WithMCPToken(context.Background(), mcpToken))
+	if err != nil {
+		t.Fatalf("GetToken: %v", err)
+	}
+
+	again, err := src.cachedOrExchange(context.Background(), mcpToken)
+	if err != nil {
+		t.Fatalf("cachedOrExchange: %v", err)
+	}
+	if again != first {
+		t.Errorf("token = %q, want the cached %q", again, first)
+	}
+	if n := stub.calls.Load(); n != 1 {
+		t.Errorf("%d exchanges, want 1", n)
+	}
+}
+
 func TestUserTokenSource_CancelledCallerDoesNotFailASharedExchange(t *testing.T) {
 	gate := make(chan struct{})
 	stub := newGatedStubTokenEndpoint(t, 3600, gate)

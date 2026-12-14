@@ -630,10 +630,6 @@ func newInsightsTokenSource(cfg Config) (*lfxv2.UserTokenSource, error) {
 	return lfxv2.NewUserTokenSource(exchanger)
 }
 
-// insightsAPIVersionPath stays on /v1-alpha until the Insights API ships /v1
-// and announces the move with Deprecation and Sunset headers.
-const insightsAPIVersionPath = "/v1-alpha"
-
 const insightsRequestTimeout = 30 * time.Second
 
 // newInsightsConfig returns nil, nil when the Insights API is not configured.
@@ -643,7 +639,7 @@ func newInsightsConfig(cfg Config, debugLogger *slog.Logger) (*tools.InsightsCon
 		return nil, err
 	}
 	client, err := serviceapi.NewClient(serviceapi.Config{
-		BaseURL:     strings.TrimSuffix(cfg.InsightsAPIURL, "/") + insightsAPIVersionPath,
+		BaseURL:     strings.TrimSuffix(cfg.InsightsAPIURL, "/") + tools.InsightsAPIVersionPath,
 		TokenSource: tokens,
 		HTTPClient: &http.Client{
 			Timeout:   insightsRequestTimeout,

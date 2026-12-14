@@ -704,6 +704,8 @@ The server supports configuration via environment variables with the `LFXMCP_` p
 | `-onboarding_api_audience`      | `LFXMCP_ONBOARDING_API_AUDIENCE`      | —              | Auth0 resource server audience for the member onboarding API      |
 | `-lens_api_url`                 | `LFXMCP_LENS_API_URL`                 | —              | Base URL of the LFX Lens service                                  |
 | `-lens_api_audience`            | `LFXMCP_LENS_API_AUDIENCE`            | —              | Auth0 resource server audience for the LFX Lens API               |
+| `-insights_api_url`             | `LFXMCP_INSIGHTS_API_URL`             | —              | Base URL of the LFX Insights API                                  |
+| `-insights_api_audience`        | `LFXMCP_INSIGHTS_API_AUDIENCE`        | —              | Auth0 audience for the LFX Insights API; signed-in users' MCP tokens are exchanged for it (HTTP mode only, never for M2M or API-key callers) |
 | `-nats_url`                     | `LFXMCP_NATS_URL`                     | —              | Platform message bus (NATS) URL, for the LF account tools         |
 
 ## MCP Client OAuth Registration (CIMD, not DCR)

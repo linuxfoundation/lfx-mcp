@@ -515,8 +515,10 @@ func meetingToolError(text string) *mcp.CallToolResult {
 
 // rejectMeetingInput logs why a meeting write tool refused its input, so the
 // server's logs show the reason a caller was given, and returns that reason as
-// the tool error. Every reason names only the tool's own fields and values,
-// never a person's details.
+// the tool error. A reason quotes, as given, only the value of a meeting
+// field it refuses (start_time, timezone, visibility, meeting_type,
+// artifact_visibility, recurrence); it never quotes an invitee's e-mail or
+// name, nor the title.
 func rejectMeetingInput(ctx context.Context, logger *slog.Logger, tool, reason string) *mcp.CallToolResult {
 	logger.WarnContext(ctx, "meeting tool input rejected", "tool", tool, "reason", reason)
 	return meetingToolError(reason)

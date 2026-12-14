@@ -76,6 +76,19 @@ func (w *Worker) Respond(path, fixture string) {
 	w.routes[path] = f
 }
 
+// RespondJSON answers requests for path with 200 and body, for responses no
+// fixture covers, such as the OpenAPI spec.
+func (w *Worker) RespondJSON(path string, body []byte) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	w.routes[path] = Fixture{
+		Name:       path,
+		StatusCode: http.StatusOK,
+		Header:     http.Header{"Content-Type": {"application/json"}},
+		Body:       slices.Clone(body),
+	}
+}
+
 // RespondAll answers every authorized request with the named fixture,
 // whatever its path.
 func (w *Worker) RespondAll(fixture string) {

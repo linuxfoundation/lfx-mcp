@@ -75,6 +75,19 @@ func TestWorkerRespondAllOverridesRoutes(t *testing.T) {
 	}
 }
 
+func TestWorkerRespondJSON(t *testing.T) {
+	w := NewWorker(t)
+	w.RespondJSON("/v1-alpha/openapi.json", []byte(`{"openapi":"3.0.3"}`))
+
+	resp, body := workerGet(t, w, "/v1-alpha/openapi.json", "token")
+	if resp.StatusCode != http.StatusOK || resp.Header.Get("Content-Type") != "application/json" || string(body) != `{"openapi":"3.0.3"}` {
+		t.Errorf("got %d %q %s, want 200 JSON with the body", resp.StatusCode, resp.Header.Get("Content-Type"), body)
+	}
+	if resp, _ := workerGet(t, w, "/v1-alpha/openapi.json", ""); resp.StatusCode != http.StatusUnauthorized {
+		t.Errorf("no bearer: got %d, want 401", resp.StatusCode)
+	}
+}
+
 func TestWorkerRejectsRequestsWithoutAValidBearer(t *testing.T) {
 	w := NewWorker(t)
 	w.VerifyWith(func(token string) bool { return token == "good" })

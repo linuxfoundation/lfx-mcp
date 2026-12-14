@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"slices"
 	"strings"
 	"time"
@@ -231,17 +232,17 @@ func handleCreateMeeting(ctx context.Context, req *mcp.CallToolRequest, args Cre
 
 	switch {
 	case args.ProjectUID == "":
-		return meetingToolError("Error: project_uid is required"), nil, nil
+		return rejectMeetingInput(ctx, logger, "create_meeting", "Error: project_uid is required"), nil, nil
 	case strings.TrimSpace(args.Title) == "":
-		return meetingToolError("Error: title is required"), nil, nil
+		return rejectMeetingInput(ctx, logger, "create_meeting", "Error: title is required"), nil, nil
 	case args.Duration <= 0:
-		return meetingToolError("Error: duration must be a positive number of minutes"), nil, nil
+		return rejectMeetingInput(ctx, logger, "create_meeting", "Error: duration must be a positive number of minutes"), nil, nil
 	}
 	if msg := validateMeetingSchedule(args.StartTime, args.Timezone, args.Visibility); msg != "" {
-		return meetingToolError(msg), nil, nil
+		return rejectMeetingInput(ctx, logger, "create_meeting", msg), nil, nil
 	}
 	if msg := validateMeetingSettings(args.MeetingSettingsArgs); msg != "" {
-		return meetingToolError(msg), nil, nil
+		return rejectMeetingInput(ctx, logger, "create_meeting", msg), nil, nil
 	}
 
 	ctx, errResult := meetingWriteAuth(ctx, req)
@@ -328,16 +329,16 @@ func handleUpdateMeeting(ctx context.Context, req *mcp.CallToolRequest, args Upd
 		return meetingToolError("Error: meeting tools not configured"), nil, nil
 	}
 	if args.MeetingID == "" {
-		return meetingToolError("Error: meeting_id is required"), nil, nil
+		return rejectMeetingInput(ctx, logger, "update_meeting", "Error: meeting_id is required"), nil, nil
 	}
 	if args.Title != nil && strings.TrimSpace(*args.Title) == "" {
-		return meetingToolError("Error: title cannot be empty"), nil, nil
+		return rejectMeetingInput(ctx, logger, "update_meeting", "Error: title cannot be empty"), nil, nil
 	}
 	if args.Duration != nil && *args.Duration <= 0 {
-		return meetingToolError("Error: duration must be a positive number of minutes"), nil, nil
+		return rejectMeetingInput(ctx, logger, "update_meeting", "Error: duration must be a positive number of minutes"), nil, nil
 	}
 	if msg := validateMeetingSettings(args.MeetingSettingsArgs); msg != "" {
-		return meetingToolError(msg), nil, nil
+		return rejectMeetingInput(ctx, logger, "update_meeting", msg), nil, nil
 	}
 
 	ctx, errResult := meetingWriteAuth(ctx, req)
@@ -371,7 +372,7 @@ func handleUpdateMeeting(ctx context.Context, req *mcp.CallToolRequest, args Upd
 	sharingNotKept := applyAttendeeSharingOnUpdate(payload, current.MeetingType, args.ShowMeetingAttendees)
 
 	if msg := validateMeetingSchedule(payload.StartTime, payload.Timezone, payload.Visibility); msg != "" {
-		return meetingToolError(msg), nil, nil
+		return rejectMeetingInput(ctx, logger, "update_meeting", msg), nil, nil
 	}
 
 	logger.InfoContext(ctx, "updating meeting", "meeting_id", args.MeetingID)
@@ -406,7 +407,7 @@ func handleDeleteMeeting(ctx context.Context, req *mcp.CallToolRequest, args Del
 		return meetingToolError("Error: meeting tools not configured"), nil, nil
 	}
 	if args.MeetingID == "" {
-		return meetingToolError("Error: meeting_id is required"), nil, nil
+		return rejectMeetingInput(ctx, logger, "delete_meeting", "Error: meeting_id is required"), nil, nil
 	}
 
 	ctx, errResult := meetingWriteAuth(ctx, req)
@@ -441,11 +442,11 @@ func handleAddMeetingRegistrant(ctx context.Context, req *mcp.CallToolRequest, a
 	}
 	switch {
 	case args.MeetingID == "":
-		return meetingToolError("Error: meeting_id is required"), nil, nil
+		return rejectMeetingInput(ctx, logger, "add_meeting_registrant", "Error: meeting_id is required"), nil, nil
 	case !strings.Contains(args.Email, "@"):
-		return meetingToolError("Error: email must be an email address"), nil, nil
+		return rejectMeetingInput(ctx, logger, "add_meeting_registrant", "Error: email must be an email address"), nil, nil
 	case strings.TrimSpace(args.FirstName) == "" || strings.TrimSpace(args.LastName) == "":
-		return meetingToolError("Error: first_name and last_name are required"), nil, nil
+		return rejectMeetingInput(ctx, logger, "add_meeting_registrant", "Error: first_name and last_name are required"), nil, nil
 	}
 
 	ctx, errResult := meetingWriteAuth(ctx, req)
@@ -510,6 +511,15 @@ func meetingToolError(text string) *mcp.CallToolResult {
 		Content: []mcp.Content{&mcp.TextContent{Text: text}},
 		IsError: true,
 	}
+}
+
+// rejectMeetingInput logs why a meeting write tool refused its input, so the
+// server's logs show the reason a caller was given, and returns that reason as
+// the tool error. Every reason names only the tool's own fields and values,
+// never a person's details.
+func rejectMeetingInput(ctx context.Context, logger *slog.Logger, tool, reason string) *mcp.CallToolResult {
+	logger.WarnContext(ctx, "meeting tool input rejected", "tool", tool, "reason", reason)
+	return meetingToolError(reason)
 }
 
 // boardMeetingType is the meeting type whose guest list is never shared.

@@ -88,6 +88,8 @@ type Config struct {
 	OnboardingAPIAudience string `koanf:"onboarding_api_audience"`
 	LensAPIURL            string `koanf:"lens_api_url"`
 	LensAPIAudience       string `koanf:"lens_api_audience"`
+	InsightsAPIURL        string `koanf:"insights_api_url"`
+	InsightsAPIAudience   string `koanf:"insights_api_audience"`
 
 	// NATSURL is the address of the LFX platform message bus, which the LF
 	// account tools use to ask the auth service. Empty: those tools answer
@@ -283,6 +285,8 @@ func loadConfig(args []string) Config {
 	f.String("onboarding_api_audience", "", "Auth0 resource server audience for the member onboarding API")
 	f.String("lens_api_url", "", "Base URL of the LFX Lens service")
 	f.String("lens_api_audience", "", "Auth0 resource server audience for the LFX Lens API")
+	f.String("insights_api_url", "", "Base URL of the LFX Insights API")
+	f.String("insights_api_audience", "", "Auth0 resource server audience for the LFX Insights API (token exchange, HTTP mode only)")
 	f.String("nats_url", "", "URL of the LFX platform message bus (NATS), used by the LF account tools")
 
 	if err := f.Parse(args); err != nil {
@@ -408,26 +412,8 @@ func main() {
 	if cfg.LFXAPIURL != "" && (haveTokenExchange || haveStaticToken) {
 		var tokenExchangeClient *lfxv2.TokenExchangeClient
 		if haveTokenExchange {
-			subjectTokenType := cfg.MCPAPI.PublicURL
-			if subjectTokenType == "" {
-				subjectTokenType = fmt.Sprintf("http://%s:%d/mcp", cfg.HTTP.Host, cfg.HTTP.Port)
-			}
-
 			var err error
-			tokenExchangeClient, err = lfxv2.NewTokenExchangeClient(lfxv2.TokenExchangeConfig{
-				TokenEndpoint:             cfg.TokenEndpoint,
-				ClientID:                  cfg.ClientID,
-				ClientSecret:              cfg.ClientSecret,
-				ClientAssertionSigningKey: cfg.ClientAssertionSigningKey,
-				SubjectTokenType:          subjectTokenType,
-				Audience:                  cfg.LFXAPIURL,
-				// Wrap the token-exchange HTTP client with OTel tracing so token
-				// fetches appear as child spans under the active request trace.
-				HTTPClient: &http.Client{
-					Timeout:   30 * time.Second,
-					Transport: otelhttp.NewTransport(http.DefaultTransport),
-				},
-			})
+			tokenExchangeClient, err = newTokenExchangeClient(cfg, cfg.LFXAPIURL)
 			if err != nil {
 				logger.Warn("failed to create token exchange client", errKey, err)
 			}
@@ -557,6 +543,16 @@ func main() {
 		}
 	}
 
+	if insightsTokens, err := newInsightsTokenSource(cfg); err != nil {
+		logger.Warn("failed to create Insights token exchange client - Insights tools will not be available", errKey, err)
+	} else if insightsTokens != nil {
+		tools.SetInsightsConfig(&tools.InsightsConfig{
+			APIURL:      cfg.InsightsAPIURL,
+			TokenSource: insightsTokens,
+		})
+		logger.Info("LFX Insights token exchange configured", "url", cfg.InsightsAPIURL)
+	}
+
 	// Connect the LF account tools to the auth service on the platform
 	// message bus. The bus is never a start-up dependency: Connect does not
 	// wait for it, and a server without it serves every other tool. No log
@@ -597,6 +593,44 @@ func main() {
 		logger.With(errKey, fmt.Errorf("invalid mode: %s", cfg.Mode)).Error("invalid mode (must be 'stdio' or 'http')")
 		os.Exit(1)
 	}
+}
+
+func newTokenExchangeClient(cfg Config, audience string) (*lfxv2.TokenExchangeClient, error) {
+	subjectTokenType := cfg.MCPAPI.PublicURL
+	if subjectTokenType == "" {
+		subjectTokenType = fmt.Sprintf("http://%s:%d/mcp", cfg.HTTP.Host, cfg.HTTP.Port)
+	}
+	return lfxv2.NewTokenExchangeClient(lfxv2.TokenExchangeConfig{
+		TokenEndpoint:             cfg.TokenEndpoint,
+		ClientID:                  cfg.ClientID,
+		ClientSecret:              cfg.ClientSecret,
+		ClientAssertionSigningKey: cfg.ClientAssertionSigningKey,
+		SubjectTokenType:          subjectTokenType,
+		Audience:                  audience,
+		// Wrap the token-exchange HTTP client with OTel tracing so token
+		// fetches appear as child spans under the active request trace.
+		HTTPClient: &http.Client{
+			Timeout:   30 * time.Second,
+			Transport: otelhttp.NewTransport(http.DefaultTransport),
+		},
+	})
+}
+
+// newInsightsTokenSource returns nil, nil when the Insights API is not
+// configured. Stdio mode never gets one: ADR-0027 leaves stdio callers out,
+// since they have no signed-in person to exchange for.
+func newInsightsTokenSource(cfg Config) (*lfxv2.UserTokenSource, error) {
+	if cfg.Mode != "http" || cfg.InsightsAPIURL == "" || cfg.InsightsAPIAudience == "" {
+		return nil, nil
+	}
+	if cfg.TokenEndpoint == "" || cfg.ClientID == "" {
+		return nil, fmt.Errorf("insights_api_audience needs token_endpoint and client_id for token exchange")
+	}
+	exchanger, err := newTokenExchangeClient(cfg, cfg.InsightsAPIAudience)
+	if err != nil {
+		return nil, err
+	}
+	return lfxv2.NewUserTokenSource(exchanger)
 }
 
 // accountLookupWired reports whether the server connects the LF account

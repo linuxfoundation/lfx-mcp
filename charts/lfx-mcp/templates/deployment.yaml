@@ -82,6 +82,14 @@ spec:
             - name: LFXMCP_LENS_API_AUDIENCE
               value: {{ .Values.app.lensApiAudience | quote }}
             {{- end }}
+            {{- if .Values.app.insightsApiUrl }}
+            - name: LFXMCP_INSIGHTS_API_URL
+              value: {{ .Values.app.insightsApiUrl | quote }}
+            {{- end }}
+            {{- if .Values.app.insightsApiAudience }}
+            - name: LFXMCP_INSIGHTS_API_AUDIENCE
+              value: {{ .Values.app.insightsApiAudience | quote }}
+            {{- end }}
             {{- if .Values.app.memberOnboardingApiUrl }}
             - name: LFXMCP_ONBOARDING_API_URL
               value: {{ .Values.app.memberOnboardingApiUrl | quote }}

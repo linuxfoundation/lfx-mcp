@@ -45,7 +45,7 @@ func resolveInsightsProject(ctx context.Context, logger *slog.Logger, client *se
 		return nil, false, errorResult("Not a valid LFX Insights project slug: use the slug as Insights shows it, such as kubernetes.")
 	}
 
-	resp, err := client.GetResponse(ctx, path, nil)
+	resp, err := client.GetResponseLimit(ctx, path, nil, insightsMaxReadBytes)
 	if failure := insightsErrorResult(ctx, logger, path, resp, err); failure != nil {
 		return nil, resp != nil && resp.StatusCode == http.StatusNotFound, failure
 	}

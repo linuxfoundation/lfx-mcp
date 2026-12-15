@@ -272,7 +272,7 @@ tool is listed whether or not you name a suite, so naming one only adds tools.
 
 | Suite | Tools |
 |---|---|
-| `insights-tools` | The LFX Insights tools, while they are tried. They are listed once they are released; until then the suite adds no tools |
+| `insights-tools` | The [LFX Insights](#lfx-insights) tools (`explore_lfx_insights`, `query_lfx_insights`), while they are tried |
 
 Name a suite by adding `suites` to the server URL, several separated by commas:
 
@@ -433,6 +433,15 @@ These tools are available only to Linux Foundation staff; they do not appear in 
 | `get_social_listening_analytics` | Run social listening analytics: mention counts, sentiment trends and top-N leaderboards by project, platform, author, keyword or AI tag |
 | `read_lfx_semantic_layer_guidance` | Read the agent guidance for the semantic layer and lens tools (routing, query syntax, scoping, recipes) |
 | `read_lfx_standard_metrics_guidance` | Read the agent guidance for the standard metrics (inventory, scoping, how to read results) |
+
+### LFX Insights
+
+These tools are off by default: a deployment enables them by name in `LFXMCP_TOOLS`, and a connection lists them only when it selects the `insights-tools` [suite](#tool-suites-tools-on-trial) (`https://mcp.lfx.dev/mcp?suites=insights-tools`). They call the LFX Insights API as the signed-in user, so answers follow that user's Insights access; they do not appear for API-key or machine-account callers.
+
+| Tool                   | Description                                                                                          |
+|------------------------|------------------------------------------------------------------------------------------------------|
+| `explore_lfx_insights` | List the Insights API endpoints, their parameters and metric definitions                             |
+| `query_lfx_insights`   | Read project and collection health metrics from the Insights API, for explicit dates                 |
 
 ### B2B Organizations
 

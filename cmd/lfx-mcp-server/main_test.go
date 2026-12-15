@@ -204,14 +204,32 @@ func listedToolsForConfig(t *testing.T, cfg Config, token *auth.TokenInfo) map[s
 	return listed
 }
 
+// listedToolsForSuites is listedToolsForConfig for a request that selects
+// suites.
+func listedToolsForSuites(t *testing.T, cfg Config, token *auth.TokenInfo, suites map[string]bool) map[string]bool {
+	t.Helper()
+	listed := map[string]bool{}
+	for name := range listedToolJSONForSuites(t, cfg, token, suites) {
+		listed[name] = true
+	}
+	return listed
+}
+
 // listedToolJSONForConfig is the tools/list a caller holding token sees from
 // a server with cfg, each tool as the JSON the client received, by name.
 func listedToolJSONForConfig(t *testing.T, cfg Config, token *auth.TokenInfo) map[string]string {
 	t.Helper()
+	return listedToolJSONForSuites(t, cfg, token, nil)
+}
+
+// listedToolJSONForSuites is listedToolJSONForConfig for a request that
+// selects suites.
+func listedToolJSONForSuites(t *testing.T, cfg Config, token *auth.TokenInfo, suites map[string]bool) map[string]string {
+	t.Helper()
 	if logger == nil {
 		logger = slog.New(slog.NewTextHandler(io.Discard, nil))
 	}
-	server := newServer(cfg, "test", token)
+	server := newServerWithSuites(cfg, "test", token, suites)
 
 	ctx := context.Background()
 	clientTransport, serverTransport := mcp.NewInMemoryTransports()

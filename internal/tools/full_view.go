@@ -45,6 +45,14 @@ func IsStaffClaimCaller(tokenInfo *auth.TokenInfo, stdio bool) bool {
 	return IsLFStaff(tokenInfo) && !IsMachineAccount(tokenInfo) && !IsAPIKeyCaller(tokenInfo)
 }
 
+// IsSignedInPersonCaller reports whether a signed-in person is behind
+// tokenInfo. It admits no machine account or static API key, and no request
+// without a token, stdio included: tools that act upstream as the signed-in
+// person have nobody to act as for those callers.
+func IsSignedInPersonCaller(tokenInfo *auth.TokenInfo) bool {
+	return tokenInfo != nil && !IsMachineAccount(tokenInfo) && !IsAPIKeyCaller(tokenInfo)
+}
+
 // IsAPIKeyCaller reports whether the request was authenticated with a static
 // API key (lfxauth.APIKeyAuthExtraKey). Such callers are LF-configured service
 // integrations that act upstream with the M2M token.

@@ -212,7 +212,7 @@ mcpLogger.Error("tool operation failed", "error", err)
 
 ## Adding New Tools
 
-The MCP Go SDK provides a simple pattern for adding tools. Tools are implemented in the `internal/tools` package and registered with the server. Each `Register<ToolName>` function calls `mcp.AddTool` directly. Scope enforcement is split between registration time and call time in `newServer()` (see below) — only the staff-only and staff-claim-only tools are ever absent from `tools/list`; read and write tools are always registered for an authenticated caller, and write tools additionally enforce `manage:all` at call time.
+The MCP Go SDK provides a simple pattern for adding tools. Tools are implemented in the `internal/tools` package and registered with the server. Each `Register<ToolName>` function calls `mcp.AddTool` directly. Scope enforcement is split between registration time and call time in `newServer()` (see below) — only the staff-only, staff-claim-only and signed-in-only tools are ever absent from `tools/list`; read and write tools are always registered for an authenticated caller, and write tools additionally enforce `manage:all` at call time.
 
 ### Scope Enforcement
 
@@ -233,14 +233,24 @@ Registration and enforcement then diverge by tool class:
 - **Read tools** are registered when `canRead`, and scope enforcement ends there — there is nothing further about scopes to check at call time. (The people tools additionally shape their *results* per caller in the handler; see [People data for non-staff callers](#people-data-for-non-staff-callers). That is not a second authorization gate: it never widens what a tool returns.)
 - **Write tools** (listed in `tools.ManageScopeTools`) are *also* registered when `canRead` — not gated on `canManage` — so a read-only caller can still discover the tool and its input schema. `manage:all` is enforced at the HTTP layer instead, by `requireManageScopeHTTP` in `main.go`: it inspects the JSON-RPC body of each `/mcp` POST, and a `tools/call` for a name in `tools.ManageScopeTools` from a caller without `canManage` gets an HTTP `403` with a `WWW-Authenticate: Bearer error="insufficient_scope"` challenge, without ever reaching the MCP handler. This lets an OAuth client request `read:all` up front and step up to `manage:all` only when the user actually attempts a write, rather than needing both scopes from the first consent screen. The OAuth Protected Resource Metadata document (`scopes_supported`) accordingly advertises both `read:all` and `manage:all` by default (`tools.DefaultScopes()`), so a client can request both up front if it chooses to — the per-call 403 is still what tells a caller which scope a specific tool needs, not the PRM. A client that ignores advertised scopes entirely (see `tools.IsScopeBlindClient`) is treated as having requested `tools.DefaultScopes()` (including `manage:all`): such a client offers no consent UI to withhold a scope from, so it gets the same default behavior any other client gets by requesting both scopes up front, and users rely on per-call "ask" policies for write tools regardless of how the scope was granted.
 - **Staff-only tools** (the LFX Lens-backed tools and their guidance) are gated on the `lf_staff` JWT claim in addition to `canRead`, and remain absent from `tools/list` for non-staff callers — the claim cannot be stepped up like a scope, so there is nothing to discover ahead of time.
+- **Signed-in-only tools** (the LFX Insights tools) are registered only for a signed-in person in addition to `canRead` (see **Signed-in-only tools** below).
 
-In stdio mode (no auth token), `callerToken` is `nil`, so `canRead`/`canManage`/`isStaff`/`isStaffClaim` are all `true` and every enabled tool is registered without restriction (there is no HTTP layer, so `requireManageScopeHTTP` never runs).
+In stdio mode (no auth token), `callerToken` is `nil`, so `canRead`/`canManage`/`isStaff`/`isStaffClaim` are all `true` and every enabled tool is registered without restriction, except the signed-in-only tools, which are never registered without a signed-in person's token (there is no HTTP layer, so `requireManageScopeHTTP` never runs).
 
 Adding a new write tool means registering it under `canRead` in `newServer()` (like a read tool) and adding its name to `tools.ManageScopeTools` in `internal/tools/scopes.go`, so the step-up middleware knows to gate it at call time.
 
 **Staff-only tools.** The LFX Lens-backed tools and their guidance (the names in `staffOnlyTools`, `cmd/lfx-mcp-server/main_test.go`) are registered only when `canRead && isStaff`. `isStaff` is `tools.IsStaffCaller(callerToken)`: true for LF staff user tokens (`tools.IsLFStaff`), machine tokens (`tools.IsMachineAccount`) and a nil token (stdio, or HTTP with no `-mcp_api.auth_servers` configured); for every other caller these tools never appear in `tools/list`. A new tool of that kind uses the same gate and is added to `staffOnlyTools`, which `TestNewServer_LensToolsAreStaffOnly` checks.
 
 **Staff-claim-only tools.** A tool that returns data about any LF account is staff-claim-only: it is registered only when `canRead && isStaffClaim`. `isStaffClaim` is `tools.IsStaffClaimCaller(callerToken, cfg.Mode == "stdio")`: true for a signed-in person whose token carries the `lf_staff` claim, and for a nil token in stdio mode. Unlike `isStaff` it is false for a machine account, for a static API key, and for a nil token on an HTTP server (one with no `-mcp_api.auth_servers` configured). The LF account tools (`get_lf_account`, `search_lf_accounts`) are the tools of this class today; they are the names in `staffClaimOnlyTools` (`cmd/lfx-mcp-server/lf_account_gate_test.go`), which `TestNewServer_LFAccountToolsAreStaffClaimOnly` checks for every kind of caller. A new tool of that kind uses the same gate and is added to that list; `staffOnlyTools` keeps the Lens tools only.
+
+**Signed-in-only tools.** A tool that acts upstream as the signed-in person is registered only when `canRead && tools.IsSignedInPersonCaller(callerToken)`. `IsSignedInPersonCaller` is false for a machine account, for a static API key, and for a nil token in every mode, stdio included.
+
+The LFX Insights tools (`query_lfx_insights`, `explore_lfx_insights`) are the signed-in-only tools today. They also need `tools.InsightsConfigured()` (an Insights API client exists) and are never in `defaultTools`, so a deployment enables them by name. They are in the `insights-tools` suite (see [Tool suites](#tool-suites)), so even then they are listed only for a request that selects it. They are the names in `insightsTools` (`cmd/lfx-mcp-server/insights_gate_test.go`), which `TestNewServer_InsightsToolsAreSignedInOnly` checks for every kind of caller. `explore_lfx_insights` serves its cached spec without asking upstream who the caller is, so this gate is the only thing between it and a caller with no person behind the token.
+
+There are two ways to switch the Insights tools off:
+
+1. Remove them from `LFXMCP_TOOLS`. This hides them from every caller on the next request.
+2. Change the Insights Worker's `JWT_CLIENT_IDS` on the API side. The Insights team owns this switch.
 
 ### Tool suites
 
@@ -437,7 +447,7 @@ when the service enforces the rule.
 2. **Define the input struct** with JSON schema tags
 3. **Implement the handler function** with tool logic
 4. **Create a registration function** calling `mcp.AddTool` directly
-5. **Call the registration function** in `main.go`, gated on `canRead` (add write tools to `tools.ManageScopeTools` too — see Scope Enforcement above), for staff-only tools on `canRead && isStaff`, or for staff-claim-only tools on `canRead && isStaffClaim`. A tool that is tried before every caller sees it also gets a line in `tools.ToolSuites` (see [Tool suites](#tool-suites))
+5. **Call the registration function** in `main.go`, gated on `canRead` (add write tools to `tools.ManageScopeTools` too — see Scope Enforcement above), for staff-only tools on `canRead && isStaff`, or for staff-claim-only tools on `canRead && isStaffClaim`, or for signed-in-only tools on `canRead && tools.IsSignedInPersonCaller(callerToken)`. A tool that is tried before every caller sees it also gets a line in `tools.ToolSuites` (see [Tool suites](#tool-suites))
 
 ### Example Tool Implementation
 

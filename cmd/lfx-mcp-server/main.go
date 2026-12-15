@@ -1326,9 +1326,11 @@ func runStdioServer(cfg Config, otelCfg localOtel.Config, otelShutdown func(cont
 // ignored, so a URL that names a retired suite keeps working.
 func newRequestServer(cfg Config, serviceName string, r *http.Request) *mcp.Server {
 	suites := tools.ParseSuites(r.URL.Query(), r.Header)
+	// The names come from the request, so they are not logged.
 	for name := range suites {
 		if !tools.IsKnownSuite(name) {
-			logger.Debug("ignoring unknown tool suite", "suite", name)
+			logger.Debug("ignoring a tool suite name that no tool belongs to")
+			break
 		}
 	}
 	return newServerWithSuites(cfg, serviceName, auth.TokenInfoFromContext(r.Context()), suites)

@@ -265,7 +265,7 @@ tried by the people who install it before every caller sees it.
   `isStaffClaim`, the people-data rule).
 - **Names** are lower-case letters, digits and hyphens, at most 64 bytes; at most 16 are read
   per request, from the parameter and the header together. A name that is no suite is ignored and
-  logged at DEBUG, never refused, so a URL that names a retired suite keeps working.
+  noted at DEBUG (without the name, which comes from the request), never refused, so a URL that names a retired suite keeps working.
 - **No selection is today's list.** `TestToolSuites_NoSelectionIsUnchanged` checks, on a test
   membership (so before any real suite tool is registered) and for every kind of caller and the
   deployments it lists, that a request selecting no suite gets byte for byte the list it would get

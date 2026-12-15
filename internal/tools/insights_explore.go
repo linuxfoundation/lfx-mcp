@@ -24,7 +24,7 @@ const exploreLFXInsightsDescription = `Find LFX Insights API endpoints and how t
 - search: words that must all appear in an endpoint's path, summary or area, e.g. 'leaderboard' or 'review time'.
 - path: one endpoint in full: what it returns, every parameter with its type, allowed values, default and whether it is required, and every response field. Give the template (/v1-alpha/projects/{slug}/development/active-days) or a concrete path.
 
-Describe an endpoint before its first query_lfx_insights call; never guess parameter names or values. Most routes take a project slug (/projects/{slug}/...) and have a collection twin (/collections/{slug}/...) that takes no repos filter. Periods are whole UTC days, startDate inclusive and endDate exclusive.
+Describe an endpoint before its first query_lfx_insights call; never guess parameter names or values. Most routes take a project slug (/projects/{slug}/...) and have a collection twin (/collections/{slug}/...) that takes no repos filter. A period is never a query parameter: set it with query_lfx_insights' start_date (inclusive) and end_date (exclusive), whole UTC days.
 
 Known limit: when a project joins a collection, its history shows up in the collection's figures only after a manual backfill, so a recently added project can be missing or undercounted.`
 
@@ -132,12 +132,21 @@ func containsAllWords(haystack string, words []string) bool {
 func requiredQueryParams(route *insightsRoute) []string {
 	var names []string
 	for _, p := range route.queryParams {
-		if p.Required {
+		if p.Required && !isInsightsPeriodParam(p.Name) {
 			names = append(names, p.Name)
 		}
 	}
 	return names
 }
+
+func isInsightsPeriodParam(name string) bool {
+	return name == insightsStartParam || name == insightsEndParam
+}
+
+// insightsPeriodNote replaces the API's startDate and endDate in an endpoint's
+// description: query_lfx_insights refuses them in params and sends its own
+// period, whose default differs from the API's.
+const insightsPeriodNote = "\nPeriod: set it with query_lfx_insights' start_date and end_date, not in params. They are whole UTC days, YYYY-MM-DD: start_date inclusive, end_date exclusive and at most tomorrow. Without them the period is the 12 months before today, not the API's own default.\n"
 
 func describeInsightsEndpoint(spec *insightsSpec, rawPath string) *mcp.CallToolResult {
 	path := normalizeInsightsPath(rawPath)
@@ -171,6 +180,9 @@ func describeInsightsEndpoint(spec *insightsSpec, rawPath string) *mcp.CallToolR
 			fmt.Fprintf(&b, "- %s (%s)", p.Name, strings.Join(parameterTraits(p), ", "))
 			writeDescription(&b, p.Description)
 		}
+	}
+	if hasInsightsPeriod(route) {
+		b.WriteString(insightsPeriodNote)
 	}
 
 	if route.response != nil {
@@ -253,7 +265,7 @@ func describedParams(route *insightsRoute) []insightsParam {
 	for _, name := range pathNames {
 		params = append(params, route.pathParams[name])
 	}
-	query := slices.Clone(route.queryParams)
+	query := slices.DeleteFunc(slices.Clone(route.queryParams), func(p insightsParam) bool { return isInsightsPeriodParam(p.Name) })
 	sort.SliceStable(query, func(i, j int) bool { return query[i].Required && !query[j].Required })
 	return append(params, query...)
 }

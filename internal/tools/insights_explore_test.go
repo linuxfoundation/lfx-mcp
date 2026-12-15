@@ -80,7 +80,8 @@ func TestExploreLFXInsightsRegistration(t *testing.T) {
 		"search:",
 		"/projects/{slug}",
 		"/collections/{slug}",
-		"endDate exclusive",
+		"start_date (inclusive)",
+		"end_date (exclusive)",
 		"backfill",
 	} {
 		if !strings.Contains(tool.Description, want) {
@@ -147,7 +148,8 @@ func TestExploreLFXInsightsResults(t *testing.T) {
 				"Parameters:",
 				"- slug (path, required, string)",
 				"- repos (query, array of string): Repository URLs to filter by.",
-				"- startDate (query, string, date): Start of the period",
+				"\nPeriod: set it with query_lfx_insights' start_date and end_date, not in params.",
+				"12 months before today, not the API's own default.",
 				"- pageSize (query, integer, 1 to 200, default 50)",
 				"- includeCollaborations (query, boolean, default false)",
 				"Response fields:",
@@ -155,7 +157,7 @@ func TestExploreLFXInsightsResults(t *testing.T) {
 				"- data[].name (string, required): The contributor's display name.",
 				"- nextCursor",
 			},
-			notWant: []string{"Matched with"},
+			notWant: []string{"Matched with", "- startDate", "- endDate"},
 		},
 		{
 			name: "enum parameters list their values",
@@ -177,6 +179,12 @@ func TestExploreLFXInsightsResults(t *testing.T) {
 			name: "path without the version prefix, a method or a query string",
 			args: ExploreLFXInsightsArgs{Path: "GET projects/kubernetes/contributors/active-contributors?granularity=monthly"},
 			want: []string{"GET /v1-alpha/projects/{slug}/contributors/active-contributors\n", "Matched with slug=kubernetes."},
+		},
+		{
+			name:    "endpoint without a period has no period note",
+			args:    ExploreLFXInsightsArgs{Path: "/v1-alpha/projects/{slug}/security/vulnerabilities/summary"},
+			want:    []string{"GET /v1-alpha/projects/{slug}/security/vulnerabilities/summary\n"},
+			notWant: []string{"Period:", "start_date"},
 		},
 		{
 			name: "full URL",

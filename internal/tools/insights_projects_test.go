@@ -126,6 +126,15 @@ func TestResolveInsightsProject(t *testing.T) {
 			want:        []string{"k8s (Kubernetes)"},
 		},
 		{
+			name:        "a slug with a space is escaped and looked up",
+			slug:        "kube rnetes",
+			status:      http.StatusNotFound,
+			body:        projectNotFoundBody,
+			wantUnknown: true,
+			wantPaths:   []string{"/v1-alpha/projects/kube%20rnetes"},
+			want:        []string{"k8s (Kubernetes)"},
+		},
+		{
 			name: "a control character is refused before any call",
 			slug: "kube\nrnetes",
 			want: []string{"project slug"},

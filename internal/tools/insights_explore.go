@@ -34,9 +34,10 @@ type ExploreLFXInsightsArgs struct {
 	Search string `json:"search,omitempty" jsonschema:"Words that must all appear in an endpoint's path, summary or area, e.g. 'leaderboard' or 'review time'. Omit both arguments to list every endpoint."`
 }
 
-// RegisterExploreLFXInsights registers the explore_lfx_insights tool. It is
-// not in defaultTools: newServer registers the Insights tools only for
-// callers that pass IsSignedInPersonCaller.
+// RegisterExploreLFXInsights registers the explore_lfx_insights tool. Its
+// handler serves the cached spec without checking the caller, so callers must
+// register it only for those that pass IsSignedInPersonCaller, as newServer
+// does; the insights-tools suite only decides whether it is listed.
 func RegisterExploreLFXInsights(server *mcp.Server) {
 	mcp.AddTool(server, &mcp.Tool{
 		Name:        "explore_lfx_insights",

@@ -1265,6 +1265,18 @@ func newServerWithSuites(cfg Config, serviceName string, callerToken *auth.Token
 	if enabledTools["send_email"] && canRead {
 		tools.RegisterSendEmail(server)
 	}
+	// explore_lfx_insights serves its cached spec without asking upstream who
+	// the caller is, so this gate is what keeps both Insights tools from
+	// callers with no signed-in person behind the token. The one exception is
+	// a developer running stdio with their own insights_token, who is the
+	// person behind every call. The mode check repeats the startup refusal of
+	// insights_token in HTTP mode. The gate is decided before the guidance
+	// tools, whose routing to Insights is served only when query_lfx_insights
+	// is listed.
+	insightsLocalCaller := cfg.Mode == "stdio" && tools.IsInsightsLocalCaller(callerToken)
+	insightsCaller := canRead && (tools.IsSignedInPersonCaller(callerToken) || insightsLocalCaller) && tools.InsightsConfigured()
+	listsInsightsQuery := insightsCaller && enabledTools["query_lfx_insights"]
+
 	if enabledTools["query_lfx_lens"] && canRead && isStaff {
 		tools.RegisterQueryLFXLens(server)
 	}
@@ -1298,10 +1310,10 @@ func newServerWithSuites(cfg Config, serviceName string, callerToken *auth.Token
 	// the explore/query/lens descriptions route models to it; the standard
 	// metrics guidance ships alongside the standard metrics tool by name.
 	if enabledTools["read_lfx_semantic_layer_guidance"] && canRead && isStaff {
-		tools.RegisterSemanticLayerGuidance(server)
+		tools.RegisterSemanticLayerGuidance(server, listsInsightsQuery)
 	}
 	if enabledTools["read_lfx_standard_metrics_guidance"] && canRead && isStaff {
-		tools.RegisterStandardMetricsGuidance(server)
+		tools.RegisterStandardMetricsGuidance(server, listsInsightsQuery)
 	}
 
 	// LF account tools: staff-claim-only. The branches do not look at the
@@ -1314,15 +1326,8 @@ func newServerWithSuites(cfg Config, serviceName string, callerToken *auth.Token
 		tools.RegisterSearchLFAccounts(server)
 	}
 
-	// explore_lfx_insights serves its cached spec without asking upstream who
-	// the caller is, so this gate is what keeps both Insights tools from
-	// callers with no signed-in person behind the token. The one exception is
-	// a developer running stdio with their own insights_token, who is the
-	// person behind every call. The mode check repeats the startup refusal of
-	// insights_token in HTTP mode.
-	insightsLocalCaller := cfg.Mode == "stdio" && tools.IsInsightsLocalCaller(callerToken)
-	if canRead && (tools.IsSignedInPersonCaller(callerToken) || insightsLocalCaller) && tools.InsightsConfigured() {
-		if enabledTools["query_lfx_insights"] {
+	if insightsCaller {
+		if listsInsightsQuery {
 			tools.RegisterQueryLFXInsights(server)
 		}
 		if enabledTools["explore_lfx_insights"] {

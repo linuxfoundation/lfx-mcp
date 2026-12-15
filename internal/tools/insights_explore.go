@@ -18,7 +18,7 @@ import (
 // to explain both arguments: clients that compact schemas replace optional
 // parameter descriptions with a generated summary (see the note on
 // QuerySemanticLayerArgs).
-const exploreLFXInsightsDescription = `Find LFX Insights API endpoints and how to call them. The API covers open source projects and collections tracked by LFX Insights: contributors and organizations (active, leaderboards, retention, dependency, geography), development (commits, pull requests, code reviews, issues, merge and review times), popularity (stars, forks, packages, mailing lists, search queries), security (assessment, vulnerabilities), health score, badges, leaderboards, organizations and the OSS Index. All endpoints are GET; query_lfx_insights runs them.
+const exploreLFXInsightsDescription = `Find LFX Insights API endpoints and how to call them. The API covers open source projects and collections tracked by LFX Insights: contributors and organizations (active, leaderboards, retention, dependency, geography), development (commits, pull requests, code reviews, issues, merge and review times), popularity (stars, forks, packages, mailing lists, search queries), security (assessment, vulnerabilities), health score, badges, leaderboards, organizations and the OSS Index. All endpoints are GET; query_lfx_insights runs them, and says which questions this API answers.
 
 - No arguments: every endpoint, grouped by area, with its summary and required query parameters.
 - search: words that must all appear in an endpoint's path, summary or area, e.g. 'leaderboard' or 'review time'.

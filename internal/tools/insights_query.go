@@ -37,9 +37,11 @@ const (
 
 const queryLFXInsightsDescription = `Run one GET endpoint of the LFX Insights API as the signed-in user and return its JSON. Find endpoints, their parameters and project or collection slugs with explore_lfx_insights first.
 
+Which source: LF staff also see the LFX warehouse tools (query_lfx_standard_metrics, query_lfx_semantic_layer). When they are listed, they answer staff and internal questions first (memberships, foundations, Salesforce accounts, events, training); this API answers collections, Insights metrics such as the health score, projects as LFX Insights shows them, and what the warehouse tools cannot. Without them, this API is the only source. Say which concept an answer used: a collection is not a foundation, and an organization here is a CDP organization, not a Salesforce account.
+
 path is the endpoint path with its parameters filled in, such as /projects/kubernetes/contributors/active-contributors or /projects. params holds the endpoint's query parameters, such as {"granularity": "monthly"}; a list sends a parameter that takes several values, such as repos. A path or parameter the API's OpenAPI spec doesn't list is refused before any call.
 
-Endpoints with a period always get explicit whole UTC days: start_date is inclusive and end_date is exclusive, the day after the last day counted. Without them the period is the 12 months before today; today is left out because its data is still arriving.
+Endpoints with a period always get explicit whole UTC days: start_date is inclusive and end_date is exclusive, the day after the last day counted. Without them the period is the 12 months before today; today is left out because its data is still arriving. Weekly buckets run Sunday to Saturday.
 
 The result echoes the endpoint, its definition from the spec, the project or collection, the period and the parameters sent: state them with the answer, and take metric definitions from the definition. Responses over 64 KiB are cut: ask for a shorter period, a coarser granularity, fewer repos or a smaller pageSize.
 

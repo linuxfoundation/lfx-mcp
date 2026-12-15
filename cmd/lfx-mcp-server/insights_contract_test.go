@@ -31,14 +31,16 @@ import (
 // Insights API outside prod, so this is the only end-to-end check before it.
 
 const (
-	contractAudience = "https://api.insights.example/"
-	contractClientID = "mcp-client"
-	contractSpecPath = "/v1-alpha/openapi.json"
-	contractSpecFile = "../../internal/tools/testdata/insights_openapi.json"
-	aliceMCPToken    = "alice-mcp-token"
-	bobMCPToken      = "bob-mcp-token"
-	machineMCPToken  = "machine-mcp-token"
-	apiKeyBearer     = "lfx-static-api-key"
+	contractAudience     = "https://api.insights.example/"
+	contractClientID     = "mcp-client"
+	contractClientSecret = "mcp-secret"
+	contractPublicURL    = "https://mcp.example/mcp"
+	contractSpecPath     = "/v1-alpha/openapi.json"
+	contractSpecFile     = "../../internal/tools/testdata/insights_openapi.json"
+	aliceMCPToken        = "alice-mcp-token"
+	bobMCPToken          = "bob-mcp-token"
+	machineMCPToken      = "machine-mcp-token"
+	apiKeyBearer         = "lfx-static-api-key"
 )
 
 // contractCallers are the bearers the stub verifier knows, mapped to the
@@ -78,7 +80,8 @@ func newInsightsContract(t *testing.T) *insightsContract {
 		Tools:               slices.Concat(defaultTools, insightsTools),
 		TokenEndpoint:       c.auth0.URL,
 		ClientID:            contractClientID,
-		ClientSecret:        "mcp-secret",
+		ClientSecret:        contractClientSecret,
+		MCPAPI:              MCPAPIConfig{PublicURL: contractPublicURL},
 		InsightsAPIURL:      c.worker.URL,
 		InsightsAPIAudience: contractAudience,
 	}
@@ -180,7 +183,14 @@ func TestInsightsContract_ExchangesOncePerUserThenCaches(t *testing.T) {
 	}
 	for _, form := range c.auth0.Requests() {
 		if form.Get("grant_type") != insightstest.TokenExchangeGrantType || form.Get("audience") != contractAudience || form.Get("client_id") != contractClientID {
-			t.Errorf("exchange request %v, want an RFC 8693 exchange for the Insights audience by the MCP client", form)
+			t.Errorf("exchange request grant_type=%q audience=%q client_id=%q, want an RFC 8693 exchange for the Insights audience by the MCP client",
+				form.Get("grant_type"), form.Get("audience"), form.Get("client_id"))
+		}
+		if got := form.Get("subject_token_type"); got != contractPublicURL {
+			t.Errorf("exchange subject_token_type = %q, want the MCP public URL %q", got, contractPublicURL)
+		}
+		if form.Get("client_secret") != contractClientSecret {
+			t.Error("exchange request does not carry the configured client secret")
 		}
 	}
 

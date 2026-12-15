@@ -140,7 +140,7 @@ func TestProjectOKFixtureIsAProject(t *testing.T) {
 var secretPatterns = map[string]*regexp.Regexp{
 	"personal access token": regexp.MustCompile(`lfi_[A-Za-z0-9]`),
 	"JWT":                   regexp.MustCompile(`eyJ[A-Za-z0-9_-]{4,}\.`),
-	"bearer credential":     regexp.MustCompile(`(?i)bearer\s+[A-Za-z0-9._~+/=-]{8,}`),
+	"bearer credential":     regexp.MustCompile(`(?i)bearer[ \t]+[A-Za-z0-9._~+/=-]{8,}`),
 	"request header":        regexp.MustCompile(`(?im)^(authorization|cookie):`),
 	"cookie":                regexp.MustCompile(`(?im)^set-cookie:`),
 	"e-mail address":        regexp.MustCompile(`[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+\.[A-Za-z0-9.-]+`),
@@ -157,6 +157,20 @@ func TestFixturesHoldNoSecrets(t *testing.T) {
 				t.Errorf("%s holds a %s at byte %d; scrub it before committing", name, what, loc[0])
 			}
 		}
+	}
+}
+
+func TestSecretPatternsSpareABareBearerChallenge(t *testing.T) {
+	bareChallenge := "HTTP/2 401 \r\n" +
+		"www-authenticate: Bearer\r\n" +
+		"content-type: application/json; charset=utf-8\r\n" +
+		"\r\n" +
+		`{"statusCode":401,"code":"unauthorized"}`
+	if loc := secretPatterns["bearer credential"].FindStringIndex(bareChallenge); loc != nil {
+		t.Errorf("bare challenge matched as a credential: %q", bareChallenge[loc[0]:loc[1]])
+	}
+	if !secretPatterns["bearer credential"].MatchString("authorization: Bearer abcdefgh12345") {
+		t.Error("a bearer credential on one line is not caught")
 	}
 }
 

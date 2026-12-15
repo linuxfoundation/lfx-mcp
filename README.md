@@ -272,7 +272,7 @@ tool is listed whether or not you name a suite, so naming one only adds tools.
 
 | Suite | Tools |
 |---|---|
-| `insights-tools` | The LFX Insights tools, while they are tried |
+| `insights-tools` | The LFX Insights tools, while they are tried. They are listed once they are released; until then the suite adds no tools |
 
 Name a suite by adding `suites` to the server URL, several separated by commas:
 

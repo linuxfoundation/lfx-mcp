@@ -280,6 +280,18 @@ func TestToolSuites_SelectedSuiteAddsOnlyItsTools(t *testing.T) {
 		}
 	})
 
+	t.Run("the staff-claim gate still applies", func(t *testing.T) {
+		withToolSuites(t, map[string]string{"get_lf_account": testSuite})
+		cfg := Config{Mode: "http", Tools: staffClaimOnlyTools}
+		selected := map[string]bool{testSuite: true}
+		for callerName, want := range map[string]bool{"reader": false, "staff": true, "machine": false, "API key": false, "staff, http": true} {
+			got := slices.Contains(toolNames(toolList(t, cfg, suiteCallers()[callerName], selected)), "get_lf_account")
+			if got != want {
+				t.Errorf("%s with the suite selected: get_lf_account listed = %v, want %v", callerName, got, want)
+			}
+		}
+	})
+
 	t.Run("the deployment's tools setting still applies", func(t *testing.T) {
 		staff := suiteCallers()["staff"]
 		cfg := Config{Mode: "http", Tools: []string{"user_info", "query_lfx_lens"}}
@@ -463,6 +475,8 @@ func TestToolSuites_DescriptionBytes(t *testing.T) {
 					}
 					count++
 					added += tool.desc
+					// 2048 is schemaDescriptionBudget (internal/tools/lens_test.go),
+					// which a test file of another package cannot import.
 					if tool.desc > 2048 {
 						t.Errorf("%s: description is %d bytes, over the 2048-byte budget", tool.name, tool.desc)
 					}

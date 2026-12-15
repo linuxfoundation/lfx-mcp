@@ -155,6 +155,10 @@ var nonPeopleTools = []string{
 	// auditors, meeting_coordinators).
 	"search_members", "get_member_membership",
 	"get_membership_key_contacts", "get_membership_key_contact", "get_org_committee_seats", "get_project",
+	// The Insights API decides what each caller sees, called as the signed-in
+	// person through the token exchange (ADR-0027): its contributor data
+	// follows Insights' own access tiers, not what LFX Self Serve renders.
+	"query_lfx_insights", "explore_lfx_insights",
 }
 
 // TestNewServer_EveryToolDecidesOnPeopleData pins that every tool newServer
@@ -178,6 +182,17 @@ func TestNewServer_EveryToolDecidesOnPeopleData(t *testing.T) {
 			if !decided[name] {
 				t.Errorf("%s (groups=%v) is registered but neither in tools.PeopleToolNames nor in nonPeopleTools; decide which", name, groups)
 			}
+		}
+	}
+	withInsightsConfigured(t)
+	signedIn := &auth.TokenInfo{Scopes: []string{tools.ScopeRead}, Extra: map[string]any{"raw_token": "x"}}
+	listed := listedToolsForSuites(t, Config{Mode: "http", Tools: insightsTools}, signedIn, insightsSuite)
+	if len(listed) != len(insightsTools) {
+		t.Fatalf("want the Insights tools listed for a signed-in caller, got %v", listed)
+	}
+	for name := range listed {
+		if !decided[name] {
+			t.Errorf("%s is registered for a signed-in caller but neither in tools.PeopleToolNames nor in nonPeopleTools; decide which", name)
 		}
 	}
 }

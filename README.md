@@ -280,9 +280,11 @@ Name a suite by adding `suites` to the server URL, several separated by commas:
 https://mcp.lfx.dev/mcp?suites=insights-tools
 ```
 
-- **Claude Desktop (personal account):** add a custom connector with that URL (see
-  [above](#claude-desktop-personal-account)). A connector's URL can't be edited: to add or drop
-  a suite, remove the connector and add it again.
+- **Claude Desktop and Claude.ai (personal account):** add a custom connector with that URL
+  (see [above](#claude-desktop-personal-account)). To add or drop a suite later, remove the
+  connector and add it again with the new URL.
+- **Claude Cowork:** Cowork uses the connectors of your Claude account, so a connector added
+  with a suite's URL as above is available there too.
 - **Claude Code:** quote the URL, or keep the plain URL and send a header instead:
 
   ```bash
@@ -292,8 +294,9 @@ https://mcp.lfx.dev/mcp?suites=insights-tools
 
 - **Clients that can't change the URL:** send the `X-LFX-MCP-Suites` header, with the same
   comma-separated names.
-- **LF enterprise Claude organization:** members can't add connectors; an organization admin
-  can add a connector with a suite's URL.
+- **LF enterprise Claude organization:** the provisioned **LFX** connector uses the plain URL.
+  Where adding custom connectors is turned off for members, an organization admin can add a
+  connector with a suite's URL.
 
 A suite only decides which tools are listed. Each tool still needs your sign-in and permissions,
 exactly as without the suite. A name that is no suite is ignored, so a URL that names a suite

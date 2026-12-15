@@ -146,27 +146,54 @@ func sameList(a, b []listedTool) bool {
 }
 
 // TestToolSuites_NoSelectionIsUnchanged pins that a request selecting no
-// suite gets the same tools/list, byte for byte and in the same order, as it
-// would get if no tool were in a suite, minus the suites' own tools.
-// Selecting every suite is the list with no tool hidden, so the two lists
-// must differ by exactly the suites' tools. It holds for every kind of
+// suite gets the list it would get if no tool were in a suite, minus the
+// suites' own tools, byte for byte and in the same order; and that selecting
+// every suite gives the list with no tool in a suite. It runs on a test
+// membership, so it holds before any real suite tool is registered: two
+// suites, one of them holding a committee tool so that group mode, where the
+// tool is listed as get_group, is covered too. It holds for every kind of
 // caller and deployment in suiteConfigs, and whatever the request names that
 // is not a suite.
 func TestToolSuites_NoSelectionIsUnchanged(t *testing.T) {
 	if logger == nil {
 		logger = slog.New(slog.NewTextHandler(io.Discard, nil))
 	}
-	members := map[string]bool{}
-	everySuite := map[string]bool{}
-	for name, suite := range tools.ToolSuites {
-		members[name] = true
-		everySuite[suite] = true
-	}
+	type listKey struct{ cfg, caller string }
+
+	// The lists with no tool in a suite, read before the test membership is
+	// installed: the parallel subtests below only read tools.ToolSuites.
+	withToolSuites(t, map[string]string{})
+	inNoSuite := map[listKey][]listedTool{}
 	for cfgName, cfg := range suiteConfigs() {
 		for callerName, token := range suiteCallers() {
+			inNoSuite[listKey{cfgName, callerName}] = toolList(t, cfg, token, nil)
+		}
+	}
+
+	tools.ToolSuites = map[string]string{
+		"query_lfx_lens":  testSuite,
+		"search_projects": testSuite,
+		"get_committee":   "other-suite",
+	}
+	everySuite := map[string]bool{testSuite: true, "other-suite": true}
+	// The members as they are listed, in both terminology modes.
+	members := map[string]bool{}
+	for name := range tools.ToolSuites {
+		members[name] = true
+		if group, ok := committeeToGroupToolNames[name]; ok {
+			members[group] = true
+		}
+	}
+
+	for cfgName, cfg := range suiteConfigs() {
+		for callerName, token := range suiteCallers() {
+			free := inNoSuite[listKey{cfgName, callerName}]
 			t.Run(cfgName+"/"+callerName, func(t *testing.T) {
 				t.Parallel()
 				noSelection := toolList(t, cfg, token, nil)
+				if want := without(free, members); !sameList(noSelection, want) {
+					t.Errorf("no selection differs from the list with no tool in a suite, minus the suites' tools:\n got %v\nwant %v", toolNames(noSelection), toolNames(want))
+				}
 				if got := listTools(t, newServer(cfg, "test", token)); !sameList(got, noSelection) {
 					t.Errorf("newServer and newServerWithSuites(nil) differ:\n got %v\nwant %v", toolNames(got), toolNames(noSelection))
 				}
@@ -174,15 +201,18 @@ func TestToolSuites_NoSelectionIsUnchanged(t *testing.T) {
 				if got := toolList(t, cfg, token, other); !sameList(got, noSelection) {
 					t.Errorf("naming no suite (%v) changed the list:\n got %v\nwant %v", other, toolNames(got), toolNames(noSelection))
 				}
-				for _, tool := range noSelection {
-					if members[tool.name] {
-						t.Errorf("%s is listed although its suite is not selected", tool.name)
-					}
+				if got := toolList(t, cfg, token, everySuite); !sameList(got, free) {
+					t.Errorf("selecting every suite differs from the list with no tool in a suite:\n got %v\nwant %v", toolNames(got), toolNames(free))
 				}
 
-				nothingHidden := toolList(t, cfg, token, everySuite)
-				if want := without(nothingHidden, members); !sameList(noSelection, want) {
-					t.Errorf("no selection differs from the list with nothing hidden, minus the suites' tools:\n got %v\nwant %v", toolNames(noSelection), toolNames(want))
+				// Not vacuous: every caller who can read has a member hidden.
+				if callerName != "no scope" && len(noSelection) == len(free) {
+					t.Errorf("no tool was hidden from %s: the test membership is not exercised", callerName)
+				}
+				if cfg.CommitteesAsGroups && callerName == "reader" {
+					if !slices.Contains(toolNames(free), "get_group") || slices.Contains(toolNames(noSelection), "get_group") {
+						t.Error("get_group, the group-mode name of a suite tool, is not hidden without its suite")
+					}
 				}
 			})
 		}
@@ -238,6 +268,18 @@ func TestToolSuites_SelectedSuiteAddsOnlyItsTools(t *testing.T) {
 		})
 	}
 
+	t.Run("group mode: a member enabled by its group name", func(t *testing.T) {
+		withToolSuites(t, map[string]string{"get_committee": testSuite})
+		reader := suiteCallers()["reader"]
+		cfg := Config{Mode: "http", Tools: []string{"user_info", "get_group"}, CommitteesAsGroups: true}
+		if got := toolNames(toolList(t, cfg, reader, nil)); slices.Contains(got, "get_group") {
+			t.Errorf("get_group is listed without its suite: %v", got)
+		}
+		if got := toolNames(toolList(t, cfg, reader, map[string]bool{testSuite: true})); !slices.Contains(got, "get_group") {
+			t.Errorf("get_group is not listed with its suite: %v", got)
+		}
+	})
+
 	t.Run("the deployment's tools setting still applies", func(t *testing.T) {
 		staff := suiteCallers()["staff"]
 		cfg := Config{Mode: "http", Tools: []string{"user_info", "query_lfx_lens"}}
@@ -278,31 +320,46 @@ func TestToolSuites_PromotionAndRetirement(t *testing.T) {
 }
 
 // TestToolSuites_CallsAreCheckedPerRequest pins that a tool in a suite can
-// only be called on a request that selects the suite: on any other request
-// the server has no such tool, and the SDK answers "unknown tool" without
-// reaching a handler.
+// only be called on a request that selects the suite and whose caller passes
+// the tool's own gate: on any other request the server has no such tool, so
+// the SDK answers "unknown tool" and no handler is reached.
 func TestToolSuites_CallsAreCheckedPerRequest(t *testing.T) {
-	withToolSuites(t, map[string]string{"search_projects": testSuite})
+	withToolSuites(t, map[string]string{"search_projects": testSuite, "query_lfx_lens": testSuite})
 	if logger == nil {
 		logger = slog.New(slog.NewTextHandler(io.Discard, nil))
 	}
-	server := newServerWithSuites(Config{Mode: "http", Tools: everyTool()}, "test", suiteCallers()["reader"], nil)
-	ctx := context.Background()
-	clientTransport, serverTransport := mcp.NewInMemoryTransports()
-	serverSession, err := server.Connect(ctx, serverTransport, nil)
-	if err != nil {
-		t.Fatalf("server connect failed: %v", err)
-	}
-	t.Cleanup(func() { _ = serverSession.Close() })
-	session, err := mcp.NewClient(&mcp.Implementation{Name: "test-client", Version: "0.0.1"}, nil).Connect(ctx, clientTransport, nil)
-	if err != nil {
-		t.Fatalf("client connect failed: %v", err)
-	}
-	t.Cleanup(func() { _ = session.Close() })
+	cfg := Config{Mode: "http", Tools: everyTool()}
+	reader := suiteCallers()["reader"]
 
-	_, err = session.CallTool(ctx, &mcp.CallToolParams{Name: "search_projects", Arguments: map[string]any{}})
-	if err == nil || !strings.Contains(err.Error(), "unknown tool") {
-		t.Errorf("calling a suite tool without its suite: err = %v, want the SDK's unknown-tool error", err)
+	cases := []struct {
+		name   string
+		tool   string
+		suites map[string]bool
+	}{
+		{name: "suite not selected", tool: "search_projects"},
+		{name: "suite selected, caller fails the staff gate", tool: "query_lfx_lens", suites: map[string]bool{testSuite: true}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			server := newServerWithSuites(cfg, "test", reader, tc.suites)
+			ctx := context.Background()
+			clientTransport, serverTransport := mcp.NewInMemoryTransports()
+			serverSession, err := server.Connect(ctx, serverTransport, nil)
+			if err != nil {
+				t.Fatalf("server connect failed: %v", err)
+			}
+			t.Cleanup(func() { _ = serverSession.Close() })
+			session, err := mcp.NewClient(&mcp.Implementation{Name: "test-client", Version: "0.0.1"}, nil).Connect(ctx, clientTransport, nil)
+			if err != nil {
+				t.Fatalf("client connect failed: %v", err)
+			}
+			t.Cleanup(func() { _ = session.Close() })
+
+			_, err = session.CallTool(ctx, &mcp.CallToolParams{Name: tc.tool, Arguments: map[string]any{}})
+			if err == nil || !strings.Contains(err.Error(), "unknown tool") {
+				t.Errorf("calling %s: err = %v, want the SDK's unknown-tool error", tc.tool, err)
+			}
+		})
 	}
 }
 

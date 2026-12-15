@@ -266,9 +266,11 @@ tried by the people who install it before every caller sees it.
 - **Names** are lower-case letters, digits and hyphens, at most 64 bytes; at most 16 are read
   per request, from the parameter and the header together. A name that is no suite is ignored and
   logged at DEBUG, never refused, so a URL that names a retired suite keeps working.
-- **No selection is today's list.** `TestToolSuites_NoSelectionIsUnchanged` holds, for every kind
-  of caller and deployment, that a request selecting no suite gets byte for byte the list it would
-  get with no suite membership at all, minus the suites' own tools.
+- **No selection is today's list.** `TestToolSuites_NoSelectionIsUnchanged` checks, on a test
+  membership (so before any real suite tool is registered) and for every kind of caller and the
+  deployments it lists, that a request selecting no suite gets byte for byte the list it would get
+  with no suite membership at all, minus the suites' own tools, and that selecting every suite
+  gives that whole list.
   `TestToolSuites_InsightsToolsAreNeverListedWithoutTheirSuite` fails if a tool named for Insights
   is listed without `insights-tools`.
 

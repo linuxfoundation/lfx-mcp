@@ -9,16 +9,25 @@ import (
 	"encoding/json"
 	"log/slog"
 	"net/http"
-	"regexp"
+	"net/url"
 
 	"github.com/linuxfoundation/lfx-mcp/internal/serviceapi"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
-// The slug goes into a request path, so anything that could step out of
-// /projects/{slug} (a separator, a dot segment, a query) is refused rather
-// than escaped.
-var insightsProjectSlugPattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.-]{0,199}$`)
+// insightsProjectPath is the project route for slug. Insights requires only a
+// nonempty slug, so the slug is escaped as one path segment rather than held
+// to a format of its own; what still cannot be one segment of /projects/{slug}
+// (empty, a dot segment, a separator, a control character) is refused by the
+// same checks a query_lfx_insights path passes.
+func insightsProjectPath(slug string) (string, bool) {
+	path := "/projects/" + url.PathEscape(slug)
+	segments, err := insightsPathSegments(path)
+	if err != nil || len(segments) != 2 || segments[1] != slug {
+		return "", false
+	}
+	return path, true
+}
 
 type insightsProject struct {
 	Slug     string
@@ -31,11 +40,11 @@ type insightsProject struct {
 // lists the close candidates Insights suggests. It never retries with a
 // candidate: a candidate is a guess, and the model, or the user, picks it.
 func resolveInsightsProject(ctx context.Context, logger *slog.Logger, client *serviceapi.Client, slug string) (project *insightsProject, unknown bool, failure *mcp.CallToolResult) {
-	if !insightsProjectSlugPattern.MatchString(slug) || slug == ".." {
+	path, ok := insightsProjectPath(slug)
+	if !ok {
 		return nil, false, errorResult("Not a valid LFX Insights project slug: use the slug as Insights shows it, such as kubernetes.")
 	}
 
-	path := "/projects/" + slug
 	resp, err := client.GetResponse(ctx, path, nil)
 	if failure := insightsErrorResult(ctx, logger, path, resp, err); failure != nil {
 		return nil, resp != nil && resp.StatusCode == http.StatusNotFound, failure

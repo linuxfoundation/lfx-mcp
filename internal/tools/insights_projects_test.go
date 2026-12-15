@@ -108,8 +108,31 @@ func TestResolveInsightsProject(t *testing.T) {
 			want: []string{"project slug"},
 		},
 		{
-			name: "slug with a query is refused before any call",
-			slug: "kubernetes?sourceId=x",
+			name:        "a query is escaped into the slug, never sent as a query",
+			slug:        "kubernetes?sourceId=x",
+			status:      http.StatusNotFound,
+			body:        noCandidatesBody,
+			wantUnknown: true,
+			wantPaths:   []string{"/v1-alpha/projects/kubernetes%3FsourceId=x"},
+			want:        []string{"Project not found"},
+		},
+		{
+			name:        "a non-ASCII slug is escaped and looked up",
+			slug:        "kubernétes",
+			status:      http.StatusNotFound,
+			body:        projectNotFoundBody,
+			wantUnknown: true,
+			wantPaths:   []string{"/v1-alpha/projects/kubern%C3%A9tes"},
+			want:        []string{"k8s (Kubernetes)"},
+		},
+		{
+			name: "a control character is refused before any call",
+			slug: "kube\nrnetes",
+			want: []string{"project slug"},
+		},
+		{
+			name: "invalid UTF-8 is refused before any call",
+			slug: "kube\xffrnetes",
 			want: []string{"project slug"},
 		},
 	}
@@ -329,5 +352,40 @@ func TestQueryLFXInsights_UnknownProjectReturnsCandidates(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// TestQueryLFXInsights_EncodedSlugTypoReturnsCandidates pins that a typo
+// with an escaped non-ASCII character, which passes path validation, gets the
+// project's candidates rather than the sub-path's outage.
+func TestQueryLFXInsights_EncodedSlugTypoReturnsCandidates(t *testing.T) {
+	const (
+		metricURL  = "/v1-alpha/projects/kubern%C3%A9tes/contributors/active-contributors"
+		projectURL = "/v1-alpha/projects/kubern%C3%A9tes"
+	)
+	stub := newInsightsStub(t)
+	fixInsightsClock(t, testInsightsNow)
+	stub.respond = func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.EscapedPath() == projectURL {
+			respondWith(http.StatusNotFound, projectNotFoundBody)(w, r)
+			return
+		}
+		respondWith(http.StatusServiceUnavailable, upstreamUnavailableBody)(w, r)
+	}
+
+	result := queryInsights(t, QueryLFXInsightsArgs{
+		Path:   "/projects/kubern%C3%A9tes/contributors/active-contributors",
+		Params: map[string]any{"granularity": "monthly"},
+	})
+
+	text := insightsResultText(t, result)
+	if !result.IsError {
+		t.Fatalf("want a tool error, got %s", text)
+	}
+	if got, want := strings.Join(dataPaths(stub), ","), metricURL+","+projectURL; got != want {
+		t.Errorf("requested %s, want %s", got, want)
+	}
+	if !strings.Contains(text, "k8s (Kubernetes)") || strings.Contains(text, "temporarily unavailable") {
+		t.Errorf("tool error %q, want the candidates and no outage", text)
 	}
 }

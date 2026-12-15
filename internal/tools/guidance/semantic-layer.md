@@ -511,8 +511,12 @@ webinars are included). By foundation: project__foundation_slug.
 22. EASYCLA. cla_signatures, cla_corporate_signatures, cla_individual_signatures,
 cla_employee_acknowledgements, cla_signers, cla_signing_companies, cla_groups. Group
 by easycla_signature__cla_group_name (with easycla_signature__cla_group_id: names
-repeat; companies per group sum past the total) or easycla_signature__company_name;
-one project: easycla_signature__cla_group_project_paths LIKE '%/<slug>/%'. cla_groups
+repeat; companies per group sum past the total) or easycla_signature__company_name.
+Signatures belong to a CLA group, not a project: easycla_signature__cla_group_project_paths
+LIKE '%/<slug>/%' matches only the projects the group's records name, so zero rows is
+no CLA group found for the project, never zero signers. Then find the foundation's group
+by cla_group_name with cla_group_id beside it; its figures are the group's, shared by
+every project it covers (e.g. kubernetes signs through the CNCF group). cla_groups
 has only cla_group__* dimensions: group it by cla_group__cla_group_name, no project filter.
 
 23. PROJECT MATURITY. project__project_admin_category (on pcc_project_count) mixes

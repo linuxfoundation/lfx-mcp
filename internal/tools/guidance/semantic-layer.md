@@ -540,8 +540,8 @@ stay on total_unique_registrants.
 25. MEMBER TOUCHES. Per foundation and month, at account level: a parent's
 membership does not cover a subsidiary. member_orgs_active, member_orgs_with_any_touch
 and member_orgs_zero_activity (a member with no touch in any month it was a member
-in the range: idle months alone do not make it zero); the paying_member_orgs_active,
-_with_any_touch and _zero_activity trio; non_member_active_orgs, split by
+in the range: idle months alone do not make it zero); paying_member_orgs_active,
+paying_member_orgs_with_any_touch and paying_member_orgs_zero_activity; non_member_active_orgs, split by
 touch_key__membership_status ('Former Member' against 'Never Member'); the sums
 touch_code_activities, touch_collab_activities, touch_meeting_attendances and
 touch_event_registrations. A touch is code and collaboration activity, an attended
@@ -560,7 +560,8 @@ cohort_key__as_of_date to ONE 1 January, with cohort_key__is_outcome_known = tru
 only cohorts whose outcome is known count. Lapse means not a member of that
 foundation, of any tier, 12 months later: a point-in-time rule, NOT the PCC churn and
 NOT the North Star 90-day rule. Answer "not a member a year later", never "churned"
-bare. Rates are per foundation; across foundations an organisation counts once.
+bare. Rates are per foundation (cohort_key__foundation_slug); across foundations an
+organisation counts once.
 
 ## Worked examples (verified live)
 

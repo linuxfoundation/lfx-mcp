@@ -975,18 +975,23 @@ func TestStandardMetricsGuidanceMeetingAttendanceRate(t *testing.T) {
 	}
 }
 
-// TestSemanticLayerGuidanceNewRecipes pins the five recipes for the domains
-// that have no standard-metric family: every metric name, the traps that
-// bite (the as-of snapshot, the source_system overlap, the mixed maturity
-// column) and the routing lines from both documents.
+// TestSemanticLayerGuidanceNewRecipes pins the eight recipes for the domains
+// that have no standard-metric family: every metric name, the stored literals
+// callers filter on, the traps that bite (the as-of snapshot, the source_system
+// overlap, the mixed maturity column, the per-event returning rule, the
+// account-level and one-1-January rules, the point-in-time lapse rule) and the
+// routing lines from both documents.
 func TestSemanticLayerGuidanceNewRecipes(t *testing.T) {
 	sl := strings.Join(strings.Fields(semanticLayerGuidance), " ")
 	recipes := map[string][]string{
-		"19. MAILING LISTS":    {"current_mailing_list_subscribers", "new_mailing_list_subscribers", "mailing_list_messages", "active_mailing_lists", "as-of-today snapshot: NO metric_time window", "project__slug", "project__foundation_slug", "search_mailing_lists"},
-		"20. POLL VOTES":       {"polls_count", "poll_vote_invitations", "poll_votes_cast", "poll_abstentions", "unique_poll_voters", "poll_participation_rate", "poll_vote__vote_creation_ts", "poll_vote__committee_type_bucket"},
-		"21. WEBINARS":         {"webinar_count", "webinar_registrations", "webinar_attendees", "unique_webinar_registrants", "unique_webinar_attendees", "webinar_attendance_rate", "webinar_attendance__source_system", "bound metric_time at both ends", "project__foundation_slug"},
-		"22. EASYCLA":          {"cla_signatures", "cla_corporate_signatures", "cla_individual_signatures", "cla_employee_acknowledgements", "cla_signers", "cla_signing_companies", "cla_groups", "easycla_signature__cla_group_name", "easycla_signature__cla_group_id", "easycla_signature__company_name"},
-		"23. PROJECT MATURITY": {"project__project_admin_category", "pcc_project_count", "project__health_score_category_v2"},
+		"19. MAILING LISTS":          {"current_mailing_list_subscribers", "new_mailing_list_subscribers", "mailing_list_messages", "active_mailing_lists", "as-of-today snapshot: NO metric_time window", "project__slug", "project__foundation_slug", "search_mailing_lists"},
+		"20. POLL VOTES":             {"polls_count", "poll_vote_invitations", "poll_votes_cast", "poll_abstentions", "unique_poll_voters", "poll_participation_rate", "poll_vote__vote_creation_ts", "poll_vote__committee_type_bucket"},
+		"21. WEBINARS":               {"webinar_count", "webinar_registrations", "webinar_attendees", "unique_webinar_registrants", "unique_webinar_attendees", "webinar_attendance_rate", "webinar_attendance__source_system", "bound metric_time at both ends", "project__foundation_slug"},
+		"22. EASYCLA":                {"cla_signatures", "cla_corporate_signatures", "cla_individual_signatures", "cla_employee_acknowledgements", "cla_signers", "cla_signing_companies", "cla_groups", "easycla_signature__cla_group_name", "easycla_signature__cla_group_id", "easycla_signature__company_name"},
+		"23. PROJECT MATURITY":       {"project__project_admin_category", "pcc_project_count", "project__health_score_category_v2"},
+		"24. EVENT AUDIENCE":         {"registration_id__weeks_before_event_start", "registration_id__days_before_event_start", "late_registrations_10d", "paid_registrations / total_registrations", "registration_id__ticket_category", "returning_registrants_365d", "returning_registrant_rate_365d", "counts once, as returning if any registration is", "accepted_speakers", "total_speakers", "repeat_speakers_365d", "event_id__event_name, never registration_id__event_name", "total_unique_registrants", "registration date", "NULL on synthetic speaker rows", "'Speaker', 'Sponsor', 'Staff / Volunteer', 'Media / Analyst', 'Scholarship', 'Academic / Student', 'Attendee'"},
+		"25. MEMBER TOUCHES":         {"at account level: a parent's membership does not cover a subsidiary", "member_orgs_active", "member_orgs_with_any_touch", "member_orgs_zero_activity", "paying_member_orgs_with_any_touch", "paying_member_orgs_zero_activity", "idle months alone do not make it zero", "paying_member_orgs_active", "non_member_active_orgs", "touch_key__membership_status", "touch_code_activities", "touch_collab_activities", "touch_meeting_attendances", "touch_event_registrations", "touch_key__foundation_slug", "account__top_parent_id", "account__top_parent_name", "metric_time is MONTH only", "a DAY filter is refused", "'Former Member' against 'Never Member'", "metric_time__month"},
+		"26. ARRIVALS AND RETENTION": {"arrival_organizations", "arrivals_with_prior_12m_touch", "arrivals_prior_touch_rate", "arrivals_with_first_3m_touch", "install date", "not final for recent arrivals", "cohort_paying_members", "cohort_not_member_after_12m", "cohort_12m_lapse_rate", "cohort_12m_retention_rate", "pin cohort_key__as_of_date to ONE 1 January", "cohort_key__is_outcome_known = true", "cohort_key__foundation_slug", "install date, DAY or MONTH", "arrival_key__foundation_slug", "not a member of that foundation, of any tier, 12 months later", "NOT the PCC churn and NOT the North Star 90-day rule", "not a member a year later", "never \"churned\" bare", "an organisation counts once, as lapsed if it lapsed in any of them"},
 	}
 	for head, names := range recipes {
 		_, rest, ok := strings.Cut(sl, head)
@@ -995,7 +1000,7 @@ func TestSemanticLayerGuidanceNewRecipes(t *testing.T) {
 			continue
 		}
 		body, _, _ := strings.Cut(rest, " ## Worked examples")
-		for next := 19; next <= 24; next++ {
+		for next := 19; next <= 27; next++ {
 			if i := strings.Index(body, fmt.Sprintf(" %d. ", next)); i >= 0 {
 				body = body[:i]
 			}
@@ -1018,7 +1023,7 @@ func TestSemanticLayerGuidanceNewRecipes(t *testing.T) {
 		// the join trap
 		"cla_groups has only cla_group__* dimensions: group it by cla_group__cla_group_name, no project filter",
 		// routing
-		"Mailing lists, poll votes, webinars, EasyCLA and project maturity have no standard-metric family: recipes 19-23",
+		"Mailing lists, poll votes, webinars, EasyCLA, project maturity, event audience (pacing, ticket mix, returning registrants, repeat speakers), member touches, and membership arrivals and 12-month cohorts have no standard-metric family: recipes 19-26",
 		"the attendance rate is meeting_attendance_rate (invited who attended / invited, in [0, 1], excludes walk-ins, NULL with no invitees)",
 	} {
 		if !strings.Contains(sl, want) {
@@ -1026,7 +1031,7 @@ func TestSemanticLayerGuidanceNewRecipes(t *testing.T) {
 		}
 	}
 	sm := strings.Join(strings.Fields(standardMetricsGuidance), " ")
-	if !strings.Contains(sm, "have no family: their recipes are in read_lfx_semantic_layer_guidance") {
-		t.Error("standard metrics guidance must route the five domains to the semantic layer recipes")
+	if !strings.Contains(sm, "project maturity, event audience (pacing, ticket mix, returning registrants, repeat speakers), member touches, and membership arrivals and retention cohorts have no family: their recipes are in read_lfx_semantic_layer_guidance") {
+		t.Error("standard metrics guidance must route the domains to the semantic layer recipes")
 	}
 }

@@ -44,7 +44,7 @@ Dimension qualified_names are entity__field, prefix per metric — copy from exp
   attendance metrics come back for 'attendee' or 'invited'. Engagement scores:
   recipe 18.
 - How many projects a foundation or parent has: this layer's pcc_project_count counts the authoritative project directory, and it is THE count for projects — never project_count: a second count on another model; search_projects and count_lfx_resources count only projects onboarded into LFX v2 and can be lower — use the tools to resolve names and slugs, the layer for the number. Unless the question names another status, count Active projects that are not internal (project__project_status = 'Active' AND project__is_internal_project = false) and say so. One foundation's projects: filter project__foundation_slug AND leave out the foundation's own row with project__slug <> that slug — a filter, never a subtraction from the result. Projects NEW or ACTIVE in a period: filter project__project_start_date (the formation date) — see "New and active projects in a period" below.
-- Mailing lists, poll votes, webinars, EasyCLA and project maturity have no standard-metric family: recipes 19-23.
+- Mailing lists, poll votes, webinars, EasyCLA, project maturity, event audience (pacing, ticket mix, returning registrants, repeat speakers), member touches, and membership arrivals and 12-month cohorts have no standard-metric family: recipes 19-26.
 - Where this layer and the standard metrics read differently (both are
   right; say which one you used): dates are UTC calendar days on the
   standard metrics and the session clock on ad hoc windows here, so a window
@@ -521,6 +521,47 @@ Impact, Adopted, At-Large) with governance kinds and lifecycle states, and most
 projects are NULL: filter to the stages with IN, never group the raw column or read
 NULL as a stage. Beside project__health_score_category_v2 it is the maturity by
 health table; project__project_status is formation, not maturity.
+
+24. EVENT AUDIENCE. metric_time on these is the registration date. Pacing:
+total_registrations by registration_id__weeks_before_event_start (0 = on or after
+the start day; filter <= 26 for a curve) or registration_id__days_before_event_start;
+both are NULL on synthetic speaker rows. late_registrations_10d is the late surge;
+paid share = paid_registrations / total_registrations. Ticket mix: group by
+registration_id__ticket_category ('Speaker', 'Sponsor', 'Staff / Volunteer',
+'Media / Analyst', 'Scholarship', 'Academic / Student', 'Attendee'). Returning
+registrants: returning_registrants_365d and returning_registrant_rate_365d are per
+event, relative to that event's start; over a window spanning several events a
+person counts once, as returning if any registration is. Speakers: accepted_speakers
+counts accepted speakers, total_speakers every submission status
+(speaker_key__submission_status), repeat_speakers_365d the repeats. Group or filter
+events by event_id__event_name, never registration_id__event_name. Distinct people
+stay on total_unique_registrants.
+
+25. MEMBER TOUCHES. Per foundation and month, at account level: a parent's
+membership does not cover a subsidiary. member_orgs_active, member_orgs_with_any_touch
+and member_orgs_zero_activity (a member with no touch in any month it was a member
+in the range: idle months alone do not make it zero); paying_member_orgs_active,
+paying_member_orgs_with_any_touch and paying_member_orgs_zero_activity; non_member_active_orgs, split by
+touch_key__membership_status ('Former Member' against 'Never Member'); the sums
+touch_code_activities, touch_collab_activities, touch_meeting_attendances and
+touch_event_registrations. A touch is code and collaboration activity, an attended
+meeting or an accepted event registration, each rolled to its project's foundation.
+Scope with touch_key__foundation_slug; identity is account__top_parent_id, shown as
+account__top_parent_name. metric_time is MONTH only (a DAY filter is refused): group
+by metric_time__month and filter {{ TimeDimension('metric_time','MONTH') }}.
+
+26. ARRIVALS AND RETENTION. Arrivals: arrival_organizations,
+arrivals_with_prior_12m_touch, arrivals_prior_touch_rate and
+arrivals_with_first_3m_touch, by arrival_key__foundation_slug; metric_time is the
+install date, DAY or MONTH; the first-3-month flag is not final for recent arrivals.
+Cohorts: cohort_paying_members, cohort_not_member_after_12m, cohort_12m_lapse_rate and
+cohort_12m_retention_rate count one row per paying member on a 1 January: pin
+cohort_key__as_of_date to ONE 1 January, with cohort_key__is_outcome_known = true;
+only cohorts whose outcome is known count. Lapse means not a member of that
+foundation, of any tier, 12 months later: a point-in-time rule, NOT the PCC churn and
+NOT the North Star 90-day rule. Answer "not a member a year later", never "churned"
+bare. Rates are per foundation (cohort_key__foundation_slug); across foundations an
+organisation counts once, as lapsed if it lapsed in any of them.
 
 ## Worked examples (verified live)
 

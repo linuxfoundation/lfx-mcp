@@ -45,7 +45,7 @@ Dimension qualified_names are entity__field, prefix per metric — copy from exp
   attendance metrics come back for 'attendee' or 'invited'. Engagement scores:
   recipe 18.
 - How many projects a foundation or parent has: this layer's pcc_project_count counts the authoritative project directory, and it is THE count for projects — never project_count: a second count on another model; search_projects and count_lfx_resources count only projects onboarded into LFX v2 and can be lower — use the tools to resolve names and slugs, the layer for the number. Unless the question names another status, count Active projects that are not internal (project__project_status = 'Active' AND project__is_internal_project = false) and say so. One foundation's projects: filter project__foundation_slug AND leave out the foundation's own row with project__slug <> that slug — a filter, never a subtraction from the result. Projects NEW or ACTIVE in a period: filter project__project_start_date (the formation date) — see "New and active projects in a period" below.
-- Mailing lists, poll votes, webinars, EasyCLA, project maturity, event audience (pacing, ticket mix, returning registrants, repeat speakers), member touches, and membership arrivals and 12-month cohorts have no standard-metric family: recipes 19-26. Company attribution (who a company's attendees, learners, registrants and speakers are, by email domain too) and cross-domain overlap (people active in events, training, meetings and code) are recipes 27-28.
+- Mailing lists, poll votes, webinars, EasyCLA, project maturity, event audience (pacing, ticket mix, returning registrants, repeat speakers), member touches, and membership arrivals and 12-month cohorts have no standard-metric family: recipes 19-26. Company attribution (which company an attendee, learner, registrant or speaker counts for, by email domain too) and cross-domain overlap (people active in events, training, meetings and code) are recipes 27-28.
 - Where this layer and the standard metrics read differently (both are
   right; say which one you used): dates are UTC calendar days on the
   standard metrics and the session clock on ad hoc windows here, so a window
@@ -395,7 +395,7 @@ in the window" (what the standard metric uses), and metric_time, the sign-up
 date; pick the one the question means and say which. Enrollments use
 metric_time. PER EVENT ad hoc: total_registrations by event_id__event_name +
 registration_id__event_start_date__year. PER COURSE ad hoc: total_enrollments
-by enrollment_id__course_name + enrollment_id__product_type. FLOORS: through account__* edX
+by enrollment_id__course_name + enrollment_id__product_type. FLOORS (account__*): edX
 enrollments carry no account and land in the NULL bucket, and a share of
 registrations has no account either, so every org-scoped figure here is a
 floor — present "attributed registrations/enrollments" and say so; recipe 27's
@@ -598,13 +598,13 @@ people_events_and_maintainer: LF-wide, distinct people. foundation_people_active
 foundation_people_events_and_meetings, foundation_people_code_and_events,
 foundation_people_events_and_training: one foundation. Each row is the trailing 12
 months ending at one month's end. RULES: pin metric_time to ONE window_end_month
-({{ TimeDimension('metric_time','MONTH') }} = '2026-11-01'; over a range a combination
+({{ TimeDimension('metric_time','MONTH') }} = '<YYYY-MM-01>', a month with data; over a range a combination
 absent from the latest window silently reads an earlier one), say the window in the
 answer; LF-wide questions take people_*, per-foundation questions foundation_people_*
 filtered to ONE overlap_key__scope_slug (across foundations it counts person-foundation
-pairs, not people); never group by overlap_key. Group by the flags
-overlap_key__is_in_events, is_in_training, is_in_meetings, is_in_code (and
-domain_count): rows are flag combinations, never people. Areas: events = accepted
+pairs, not people); never group by the overlap_key row key itself. Group by the flags
+overlap_key__is_in_events, overlap_key__is_in_training, overlap_key__is_in_meetings,
+overlap_key__is_in_code (and overlap_key__domain_count): rows are flag combinations, never people. Areas: events = accepted
 registrations; training = enrollments or certificates; meetings = attended, board and
 governance included; code = non-bot code contributions. Overlaps involving code are a
 lower bound: most code contributors cannot be matched to the same person elsewhere, so

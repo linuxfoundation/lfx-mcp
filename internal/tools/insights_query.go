@@ -22,6 +22,12 @@ import (
 // of JSON is about 16,000 tokens.
 const insightsMaxResponseBytes = 64 << 10
 
+// insightsMaxReadBytes bounds what one call buffers from Insights, so a large
+// reply, or several in parallel, cannot exhaust a pod shared by every caller.
+// It is far above insightsMaxResponseBytes so most oversized replies still
+// report their full size.
+const insightsMaxReadBytes = 8 << 20
+
 const (
 	insightsDateLayout  = "2006-01-02"
 	insightsStartParam  = "startDate"
@@ -132,7 +138,7 @@ func handleQueryLFXInsights(ctx context.Context, req *mcp.CallToolRequest, args 
 	}
 
 	requestPath := route.requestPath(pathValues)
-	resp, err := cfg.Client.GetResponse(ctx, requestPath, query)
+	resp, err := cfg.Client.GetResponseLimit(ctx, requestPath, query, insightsMaxReadBytes)
 	if failure := insightsErrorResult(ctx, logger, route.template, resp, err); failure != nil {
 		return failure, nil, nil
 	}
@@ -147,7 +153,7 @@ func handleQueryLFXInsights(ctx context.Context, req *mcp.CallToolRequest, args 
 		ResponseBytes: len(resp.Body),
 	}
 	insightsEchoScope(&out, route, pathValues, sent)
-	insightsSetData(&out, resp.Body)
+	insightsSetData(&out, resp.Body, resp.Truncated)
 
 	logger.InfoContext(ctx, "insights query", "endpoint", route.template, "response_bytes", len(resp.Body), "truncated", out.Truncated)
 	text, err := insightsMarshal(out)
@@ -309,26 +315,38 @@ func insightsEchoScope(out *insightsQueryResult, route *insightsRoute, pathValue
 	}
 }
 
-func insightsSetData(out *insightsQueryResult, body []byte) {
-	if len(body) <= insightsMaxResponseBytes {
-		switch {
-		case len(body) == 0:
-		case json.Valid(body):
-			out.Data = body
-		default:
-			out.Data, _ = json.Marshal(string(body))
-		}
+// insightsSetData applies the cap to what the model receives: a body that is
+// not JSON is sent as a string, whose escapes can make it larger than the
+// body. cut reports a body whose read stopped at insightsMaxReadBytes.
+func insightsSetData(out *insightsQueryResult, body []byte, cut bool) {
+	if len(body) == 0 {
 		return
 	}
+	if !cut && len(body) <= insightsMaxResponseBytes && json.Valid(body) {
+		out.Data = body
+		return
+	}
+	prefix, whole := insightsJSONStringPrefix(body, insightsMaxResponseBytes)
+	if whole && !cut {
+		if encoded, err := insightsMarshal(prefix); err == nil {
+			out.Data = json.RawMessage(encoded)
+			return
+		}
+	}
+	size := fmt.Sprintf("%d bytes", len(body))
+	if cut {
+		size = fmt.Sprintf("over %d bytes", len(body))
+	}
 	out.Truncated = true
-	out.PartialData = insightsJSONStringPrefix(body, insightsMaxResponseBytes)
-	out.Note = fmt.Sprintf("The response is %d bytes, over the %d-byte cap, so it was cut: partialData is its first part and is not valid JSON. Ask for less: a shorter period (window), a coarser granularity, fewer repos or a smaller pageSize.", len(body), insightsMaxResponseBytes)
+	out.PartialData = prefix
+	out.Note = fmt.Sprintf("The response is %s, over the %d-byte cap, so it was cut: partialData is its first part and is not valid JSON. Ask for less: a shorter period (window), a coarser granularity, fewer repos or a smaller pageSize.", size, insightsMaxResponseBytes)
 }
 
 // insightsJSONStringPrefix returns the longest whole-rune prefix of body that
 // takes at most budget bytes once encoded as a JSON string, so the cap holds
-// for what the model receives, not for the raw bytes.
-func insightsJSONStringPrefix(body []byte, budget int) string {
+// for what the model receives, not for the raw bytes; whole reports that the
+// prefix is all of body.
+func insightsJSONStringPrefix(body []byte, budget int) (prefix string, whole bool) {
 	used, i := 0, 0
 	for i < len(body) {
 		r, size := utf8.DecodeRune(body[i:])
@@ -347,7 +365,7 @@ func insightsJSONStringPrefix(body []byte, budget int) string {
 		used += cost
 		i += size
 	}
-	return strings.ToValidUTF8(string(body[:i]), "�")
+	return strings.ToValidUTF8(string(body[:i]), "�"), i == len(body)
 }
 
 // insightsMarshal leaves <, > and & unescaped, which would otherwise grow

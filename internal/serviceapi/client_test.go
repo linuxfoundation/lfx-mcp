@@ -263,6 +263,33 @@ func TestGetResponse_KeepsHeaders(t *testing.T) {
 	}
 }
 
+func TestGetResponseLimit_StopsReadingAtTheLimit(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte("0123456789")) //nolint:errcheck // Test handler write errors are not actionable.
+	}))
+	defer server.Close()
+
+	client, _ := NewClient(Config{BaseURL: server.URL, TokenSource: staticToken("key"), HTTPClient: server.Client()})
+
+	for _, tc := range []struct {
+		limit         int64
+		wantBody      string
+		wantTruncated bool
+	}{
+		{4, "0123", true},
+		{10, "0123456789", false},
+		{0, "0123456789", false},
+	} {
+		resp, err := client.GetResponseLimit(context.Background(), "/body", nil, tc.limit)
+		if err != nil {
+			t.Fatalf("limit %d: %v", tc.limit, err)
+		}
+		if string(resp.Body) != tc.wantBody || resp.Truncated != tc.wantTruncated {
+			t.Errorf("limit %d: body %q truncated %v, want %q truncated %v", tc.limit, resp.Body, resp.Truncated, tc.wantBody, tc.wantTruncated)
+		}
+	}
+}
+
 func TestGet_TrailingSlashBaseURL(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		// Should NOT have double slash.

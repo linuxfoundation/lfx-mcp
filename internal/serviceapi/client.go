@@ -84,6 +84,8 @@ type Response struct {
 	StatusCode int
 	Header     http.Header
 	Body       []byte
+	// Truncated is set when GetResponseLimit stopped reading at its limit.
+	Truncated bool
 }
 
 // Get performs a GET request to the given path with optional query parameters.
@@ -99,6 +101,13 @@ func (c *Client) Get(ctx context.Context, path string, query url.Values) ([]byte
 // GetResponse is Get for callers that need the response headers, such as
 // Retry-After.
 func (c *Client) GetResponse(ctx context.Context, path string, query url.Values) (*Response, error) {
+	return c.GetResponseLimit(ctx, path, query, 0)
+}
+
+// GetResponseLimit is GetResponse reading at most limit bytes of the body
+// (no limit when limit <= 0), so a large upstream reply cannot be buffered
+// whole; Truncated reports a body cut at the limit.
+func (c *Client) GetResponseLimit(ctx context.Context, path string, query url.Values, limit int64) (*Response, error) {
 	fullURL := c.baseURL + path
 	if len(query) > 0 {
 		fullURL += "?" + query.Encode()
@@ -109,7 +118,7 @@ func (c *Client) GetResponse(ctx context.Context, path string, query url.Values)
 		return nil, fmt.Errorf("failed to create GET request: %w", err)
 	}
 
-	return c.doResponse(req)
+	return c.doResponse(req, limit)
 }
 
 // PostJSON performs a POST request with a JSON body.
@@ -159,7 +168,7 @@ func (c *Client) PostMultipart(ctx context.Context, path string, fields map[stri
 
 // do executes an HTTP request with bearer token authentication.
 func (c *Client) do(req *http.Request) ([]byte, int, error) {
-	resp, err := c.doResponse(req)
+	resp, err := c.doResponse(req, 0)
 	if resp == nil {
 		return nil, 0, err
 	}
@@ -168,7 +177,7 @@ func (c *Client) do(req *http.Request) ([]byte, int, error) {
 
 // doResponse returns a Response without a body, alongside the error, when the
 // body can't be read, so callers still see the status.
-func (c *Client) doResponse(req *http.Request) (*Response, error) {
+func (c *Client) doResponse(req *http.Request, limit int64) (*Response, error) {
 	token, err := c.tokenSource.GetToken(req.Context())
 	if err != nil {
 		return nil, fmt.Errorf("failed to get bearer token: %w", err)
@@ -181,12 +190,20 @@ func (c *Client) doResponse(req *http.Request) (*Response, error) {
 	}
 	defer resp.Body.Close() //nolint:errcheck // Response body close errors are not actionable after reading.
 
-	body, err := io.ReadAll(resp.Body)
+	var reader io.Reader = resp.Body
+	if limit > 0 {
+		reader = io.LimitReader(resp.Body, limit+1)
+	}
+	body, err := io.ReadAll(reader)
 	if err != nil {
 		return &Response{StatusCode: resp.StatusCode, Header: resp.Header}, fmt.Errorf("failed to read response body: %w", err)
 	}
+	truncated := limit > 0 && int64(len(body)) > limit
+	if truncated {
+		body = body[:limit]
+	}
 
-	return &Response{StatusCode: resp.StatusCode, Header: resp.Header, Body: body}, nil
+	return &Response{StatusCode: resp.StatusCode, Header: resp.Header, Body: body, Truncated: truncated}, nil
 }
 
 // wrapWithDebugTransport wraps an HTTP client with wire-level request/response logging.

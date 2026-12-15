@@ -687,6 +687,40 @@ func TestQueryLFXInsights_NonJSONBodyIsText(t *testing.T) {
 	}
 }
 
+func TestQueryLFXInsights_NonJSONBodyCapIsTheEncodedSize(t *testing.T) {
+	stub := newInsightsStub(t)
+	fixInsightsClock(t, testInsightsNow)
+	body := strings.Repeat(`"`, insightsMaxResponseBytes*5/8)
+	stub.respond = func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte(body))
+	}
+
+	result := queryInsights(t, QueryLFXInsightsArgs{Path: "/projects/kubernetes"})
+	out := decodeInsightsOutput(t, result)
+	if !out.Truncated || out.Data != nil {
+		t.Fatalf("a body of %d bytes that encodes over the cap: truncated %v, data %d bytes", len(body), out.Truncated, len(out.Data))
+	}
+	if len(insightsResultText(t, result)) > insightsMaxResponseBytes+4096 {
+		t.Errorf("result is %d bytes, want the cap plus a small envelope", len(insightsResultText(t, result)))
+	}
+}
+
+func TestQueryLFXInsights_ReadStopsAtTheReadLimit(t *testing.T) {
+	stub := newInsightsStub(t)
+	fixInsightsClock(t, testInsightsNow)
+	stub.respond = func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte(strings.Repeat("a", insightsMaxReadBytes+1024)))
+	}
+
+	out := decodeInsightsOutput(t, queryInsights(t, QueryLFXInsightsArgs{Path: "/projects/kubernetes"}))
+	if !out.Truncated || out.ResponseBytes != insightsMaxReadBytes {
+		t.Fatalf("truncated %v, responseBytes %d, want a read cut at %d bytes", out.Truncated, out.ResponseBytes, insightsMaxReadBytes)
+	}
+	if !strings.Contains(out.Note, fmt.Sprintf("over %d bytes", insightsMaxReadBytes)) {
+		t.Errorf("note %q does not say the size is a lower bound", out.Note)
+	}
+}
+
 func TestQueryLFXInsights_MapsErrors(t *testing.T) {
 	cases := []struct {
 		name       string
@@ -841,6 +875,22 @@ func TestQueryLFXInsights_SpecIsCachedPerPod(t *testing.T) {
 	call()
 	if got := stub.specFetches(); got != 3 {
 		t.Fatalf("fetched the spec %d times, want a refresh attempt", got)
+	}
+
+	// And waits before the next attempt, so queries do not each wait on it.
+	call()
+	if got := stub.specFetches(); got != 3 {
+		t.Fatalf("fetched the spec %d times right after a failed refresh, want no new attempt", got)
+	}
+	now = now.Add(insightsSpecRetryDelay)
+	stub.specStatus = http.StatusOK
+	call()
+	if got := stub.specFetches(); got != 4 {
+		t.Fatalf("fetched the spec %d times after the retry delay, want another attempt", got)
+	}
+	call()
+	if got := stub.specFetches(); got != 4 {
+		t.Fatalf("fetched the spec %d times after a successful refresh, want the cache", got)
 	}
 }
 

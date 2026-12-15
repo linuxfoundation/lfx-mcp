@@ -31,6 +31,11 @@ const insightsSpecPath = "/openapi.json"
 // ships new routes or parameters.
 const insightsSpecTTL = time.Hour
 
+// insightsSpecRetryDelay spaces refresh attempts after a failed one, while the
+// spec already held is served: a slow spec endpoint would otherwise add its
+// time-out to every query.
+const insightsSpecRetryDelay = time.Minute
+
 var insightsNow = time.Now
 
 // insightsSpec is the set of GET operations the Insights OpenAPI spec lists
@@ -88,6 +93,7 @@ type insightsSpecCache struct {
 	mu        sync.Mutex
 	spec      *insightsSpec
 	fetchedAt time.Time
+	retryAt   time.Time
 }
 
 // get returns the cached spec, fetching it as the caller when it is missing
@@ -96,15 +102,19 @@ type insightsSpecCache struct {
 // cancellation, and a miss happens once an hour per pod.
 func (c *insightsSpecCache) get(ctx context.Context, logger *slog.Logger, client *serviceapi.Client) (*insightsSpec, *mcp.CallToolResult) {
 	c.mu.Lock()
-	held, fetchedAt := c.spec, c.fetchedAt
+	held, fetchedAt, retryAt := c.spec, c.fetchedAt, c.retryAt
 	c.mu.Unlock()
-	if held != nil && insightsNow().Sub(fetchedAt) < insightsSpecTTL {
+	now := insightsNow()
+	if held != nil && (now.Sub(fetchedAt) < insightsSpecTTL || now.Before(retryAt)) {
 		return held, nil
 	}
 
 	fresh, failure := fetchInsightsSpec(ctx, logger, client)
 	if failure != nil {
 		if held != nil {
+			c.mu.Lock()
+			c.retryAt = insightsNow().Add(insightsSpecRetryDelay)
+			c.mu.Unlock()
 			logger.WarnContext(ctx, "insights spec refresh failed; keeping the spec already held", "fetched_at", fetchedAt)
 			return held, nil
 		}
@@ -118,9 +128,13 @@ func (c *insightsSpecCache) get(ctx context.Context, logger *slog.Logger, client
 }
 
 func fetchInsightsSpec(ctx context.Context, logger *slog.Logger, client *serviceapi.Client) (*insightsSpec, *mcp.CallToolResult) {
-	resp, err := client.GetResponse(ctx, insightsSpecPath, nil)
+	resp, err := client.GetResponseLimit(ctx, insightsSpecPath, nil, insightsMaxReadBytes)
 	if failure := insightsErrorResult(ctx, logger, insightsSpecPath, resp, err); failure != nil {
 		return nil, failure
+	}
+	if resp.Truncated {
+		logger.WarnContext(ctx, "insights spec is over the read limit", "limit_bytes", insightsMaxReadBytes)
+		return nil, errorResult(insightsUnavailableMessage)
 	}
 	spec, err := parseInsightsSpec(resp.Body)
 	if err != nil {

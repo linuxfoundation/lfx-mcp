@@ -16,7 +16,8 @@ Dimension qualified_names are entity__field, prefix per metric — copy from exp
   read_lfx_standard_metrics_guidance.
 - explore_lfx_semantic_layer discovers metrics, dimensions and stored values; query_lfx_semantic_layer runs the query. Explore first.
 - query_lfx_lens (text-to-SQL): cross-domain joins no standard metric or
-  dimension expresses — label its answers as generated SQL. Membership
+  dimension expresses — label its answers as generated SQL. People active in
+  several of events, training, meetings and code is recipe 28, not a lens question. Membership
   counts as of a past date or by year, event,
   training, health and meeting figures, and people rankings (top contributors, top
   maintainers) are standard metrics, not lens questions. Social listening
@@ -44,7 +45,7 @@ Dimension qualified_names are entity__field, prefix per metric — copy from exp
   attendance metrics come back for 'attendee' or 'invited'. Engagement scores:
   recipe 18.
 - How many projects a foundation or parent has: this layer's pcc_project_count counts the authoritative project directory, and it is THE count for projects — never project_count: a second count on another model; search_projects and count_lfx_resources count only projects onboarded into LFX v2 and can be lower — use the tools to resolve names and slugs, the layer for the number. Unless the question names another status, count Active projects that are not internal (project__project_status = 'Active' AND project__is_internal_project = false) and say so. One foundation's projects: filter project__foundation_slug AND leave out the foundation's own row with project__slug <> that slug — a filter, never a subtraction from the result. Projects NEW or ACTIVE in a period: filter project__project_start_date (the formation date) — see "New and active projects in a period" below.
-- Mailing lists, poll votes, webinars, EasyCLA, project maturity, event audience (pacing, ticket mix, returning registrants, repeat speakers), member touches, and membership arrivals and 12-month cohorts have no standard-metric family: recipes 19-26.
+- Mailing lists, poll votes, webinars, EasyCLA, project maturity, event audience (pacing, ticket mix, returning registrants, repeat speakers), member touches, and membership arrivals and 12-month cohorts have no standard-metric family: recipes 19-26. Company attribution (who a company's attendees, learners, registrants and speakers are, by email domain too) and cross-domain overlap (people active in events, training, meetings and code) are recipes 27-28.
 - Where this layer and the standard metrics read differently (both are
   right; say which one you used): dates are UTC calendar days on the
   standard metrics and the session clock on ad hoc windows here, so a window
@@ -394,10 +395,11 @@ in the window" (what the standard metric uses), and metric_time, the sign-up
 date; pick the one the question means and say which. Enrollments use
 metric_time. PER EVENT ad hoc: total_registrations by event_id__event_name +
 registration_id__event_start_date__year. PER COURSE ad hoc: total_enrollments
-by enrollment_id__course_name + enrollment_id__product_type. FLOORS: edX
+by enrollment_id__course_name + enrollment_id__product_type. FLOORS: through account__* edX
 enrollments carry no account and land in the NULL bucket, and a share of
 registrations has no account either, so every org-scoped figure here is a
-floor — present "attributed registrations/enrollments" and say so.
+floor — present "attributed registrations/enrollments" and say so; recipe 27's
+resolved dimensions attribute part of those rows.
 SPEAKERS BY COMPANY ("how many Red Hat employees gave talks at KubeCon") is
 the speakers standard metric: by=event, org=<stored legal name>,
 subsidiaries=excluded, dates bracketing the edition — read the KubeCon
@@ -513,11 +515,15 @@ cla_employee_acknowledgements, cla_signers, cla_signing_companies, cla_groups. G
 by easycla_signature__cla_group_name (with easycla_signature__cla_group_id: names
 repeat; companies per group sum past the total) or easycla_signature__company_name.
 Signatures belong to a CLA group, not a project:
-easycla_signature__cla_group_project_paths LIKE '%/<slug>/%' matches only the projects
-the group's records name, so a zero or empty result is no CLA group found for the
-project, never zero signers: say so. Then find the foundation's group by
-cla_group_name with cla_group_id beside it; its figures are the group's, shared by
-every project it covers (e.g. k8s signs through the CNCF group). cla_groups
+easycla_signature__cla_group_project_paths LIKE '%/<slug>/%' matches the group's
+attachment project, the projects it lists and the projects owning a repository it
+enforces; many repositories still resolve to no project, so a zero or empty result is
+no CLA group found for the project, never zero signers: say so. Then find the
+foundation's group by cla_group_name with cla_group_id beside it; its figures are the
+group's, shared by every project it covers. cla_signing_companies counts
+companies with a corporate CLA or an employee acknowledgement; for corporate CLA
+holders alone add easycla_signature__record_type = 'ccla' ('ecla' employee
+acknowledgement, 'icla' individual), and the two figures differ. cla_groups
 has only cla_group__* dimensions: group it by cla_group__cla_group_name, no project filter.
 
 23. PROJECT MATURITY. project__project_admin_category (on pcc_project_count) mixes
@@ -567,6 +573,42 @@ foundation, of any tier, 12 months later: a point-in-time rule, NOT the PCC chur
 NOT the North Star 90-day rule. Answer "not a member a year later", never "churned"
 bare. Rates are per foundation (cohort_key__foundation_slug); across foundations an
 organisation counts once, as lapsed if it lapsed in any of them.
+
+27. COMPANY ATTRIBUTION (meeting attendance, enrollments, event registrations,
+speakers). Prefix per fact, copied from get_dimensions on its own metric:
+primary_key__ (unique_attendees), enrollment_id__ (total_enrollments),
+registration_id__ (total_registrations), speaker_key__ (total_speakers), each with
+account_attribution_source, resolved_account_name, resolved_account_rollup_name,
+resolved_top_parent_id and resolved_top_parent_name. A row's company is its own CRM
+account when that is a real organisation, else the account that records the person's
+email domain as its own; LF staff addresses never. For a company question group or
+filter by <prefix>__resolved_top_parent_id (exact: several parents share a name) and
+show <prefix>__resolved_top_parent_name; resolved_account_name can name a subsidiary
+while the top parent is right. account_attribution_source ('own_account',
+'verified_email_domain', 'lf_internal', 'unattributed') splits strict CRM figures
+(own_account) from "with email domains": show the split when the caller wants CRM-only
+figures. Unattributed rows stay, so a company figure is still a floor. account__*
+(recipes 6, 14) is the row's own account only and does not change.
+
+28. CROSS-DOMAIN OVERLAP ("people at events who also took training", "how many
+people are active in two or more areas"). people_active, people_in_events,
+people_in_training, people_in_meetings, people_in_code, people_multi_domain (two or more
+areas), people_events_and_training, people_events_and_meetings, people_code_and_events,
+people_events_and_maintainer: LF-wide, distinct people. foundation_people_active,
+foundation_people_events_and_meetings, foundation_people_code_and_events,
+foundation_people_events_and_training: one foundation. Each row is the trailing 12
+months ending at one month's end. RULES: pin metric_time to ONE window_end_month
+({{ TimeDimension('metric_time','MONTH') }} = '2026-11-01'; over a range a combination
+absent from the latest window silently reads an earlier one), say the window in the
+answer; LF-wide questions take people_*, per-foundation questions foundation_people_*
+filtered to ONE overlap_key__scope_slug (across foundations it counts person-foundation
+pairs, not people); never group by overlap_key. Group by the flags
+overlap_key__is_in_events, is_in_training, is_in_meetings, is_in_code (and
+domain_count): rows are flag combinations, never people. Areas: events = accepted
+registrations; training = enrollments or certificates; meetings = attended, board and
+governance included; code = non-bot code contributions. Overlaps involving code are a
+lower bound: most code contributors cannot be matched to the same person elsewhere, so
+say so. Committee seats are not here (Routing).
 
 ## Worked examples (verified live)
 

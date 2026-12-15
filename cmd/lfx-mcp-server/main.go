@@ -264,6 +264,15 @@ func splitTrimmed(value string) ([]string, error) {
 	return result, nil
 }
 
+// splitSuites keeps blank entries of the suites setting for tools.ParseSuites
+// to skip, so a list that a request may carry is accepted here too.
+func splitSuites(value string) []string {
+	if value == "" {
+		return []string{}
+	}
+	return strings.Split(value, ",")
+}
+
 // loadConfig reads the server's configuration: the command-line flags in
 // args first, which provide the defaults, then the LFXMCP_ environment
 // variables, which override them. It exits the process on a value it cannot
@@ -315,7 +324,10 @@ func loadConfig(args []string) Config {
 		// rather than falling through as a bare string: mapstructure's
 		// StringToSliceHookFunc splits "" into []string{""} (length 1), which would
 		// make len(cfg.MCPAPI.AuthServers) > 0 true even when unset.
-		if key == "tools" || key == "suites" || key == "mcp_api.auth_servers" || key == "mcp_api.scopes" {
+		if key == "suites" {
+			return key, splitSuites(value)
+		}
+		if key == "tools" || key == "mcp_api.auth_servers" || key == "mcp_api.scopes" {
 			result, err := splitTrimmed(value)
 			if err != nil {
 				fmt.Fprintf(os.Stderr, "Invalid value for -%s flag: %v\n", key, err)
@@ -339,7 +351,10 @@ func loadConfig(args []string) Config {
 			key = strings.ReplaceAll(key, "http_", "http.")
 			// Handle comma-separated lists. An empty value must yield an empty
 			// slice rather than a bare string (see the flag provider above for why).
-			if key == "tools" || key == "suites" || key == "mcp_api.auth_servers" || key == "mcp_api.scopes" {
+			if key == "suites" {
+				return key, splitSuites(v)
+			}
+			if key == "tools" || key == "mcp_api.auth_servers" || key == "mcp_api.scopes" {
 				result, err := splitTrimmed(v)
 				if err != nil {
 					fmt.Fprintf(os.Stderr, "Invalid value for %s: %v\n", k, err)

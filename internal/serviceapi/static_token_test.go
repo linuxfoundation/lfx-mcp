@@ -1,6 +1,7 @@
 // Copyright The Linux Foundation and contributors.
 // SPDX-License-Identifier: MIT
 
+// Package serviceapi provides an HTTP client for internal LFX service APIs.
 package serviceapi
 
 import (

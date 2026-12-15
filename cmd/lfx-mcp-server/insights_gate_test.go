@@ -5,6 +5,7 @@
 package main
 
 import (
+	"os"
 	"reflect"
 	"slices"
 	"testing"
@@ -208,6 +209,25 @@ func TestValidateSuites(t *testing.T) {
 		if err := validateSuites(tc.cfg); (err != nil) != tc.wantErr {
 			t.Errorf("%s: validateSuites = %v, want error %v", tc.name, err, tc.wantErr)
 		}
+	}
+}
+
+func TestLoadConfig_SuitesTakeBlankEntries(t *testing.T) {
+	want := map[string]bool{tools.SuiteInsightsTools: true}
+	t.Setenv("LFXMCP_SUITES", "")
+	if err := os.Unsetenv("LFXMCP_SUITES"); err != nil {
+		t.Fatal(err)
+	}
+	if got := stdioSuites(loadConfig([]string{"-suites", "insights-tools,"})); !reflect.DeepEqual(got, want) {
+		t.Errorf("-suites 'insights-tools,' selects %v, want %v", got, want)
+	}
+	t.Setenv("LFXMCP_SUITES", " ,insights-tools, ")
+	if got := stdioSuites(loadConfig(nil)); !reflect.DeepEqual(got, want) {
+		t.Errorf("LFXMCP_SUITES ' ,insights-tools, ' selects %v, want %v", got, want)
+	}
+	t.Setenv("LFXMCP_SUITES", "")
+	if got := loadConfig([]string{"-suites", "insights-tools"}).Suites; len(got) != 0 {
+		t.Errorf("an empty LFXMCP_SUITES gives %q, want no entries", got)
 	}
 }
 

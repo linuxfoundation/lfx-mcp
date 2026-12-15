@@ -156,8 +156,12 @@ server runs no access-check of its own, as with the native LFX Self Service tool
 Unlike the LFX Self Service path, there is **no client credentials fallback**. Stdio, static
 API-key and M2M callers have no person to exchange for, and the server's own M2M identity would put
 every such caller on one shared tier and rate limit. `lfxv2.UserTokenSource` refuses them with
-`lfxv2.ErrNoUserToken` before any call to Auth0. The token source is built only in HTTP mode, and
-only when both `insights_api_url` and `insights_api_audience` are set.
+`lfxv2.ErrNoUserToken` before any call to Auth0. In HTTP mode the token source is built only when both
+`insights_api_url` and `insights_api_audience` are set. The one exception is local development:
+a stdio server with `insights_token` set sends that developer's own personal access token to the
+Insights API as-is, with no exchange, and lists the tools only when its `suites` setting selects
+`insights-tools`. The setting is refused in HTTP mode, so no shared server can use one token for
+every caller.
 
 Exchanged tokens are cached in memory per MCP token and dropped 5 minutes before they expire.
 Concurrent calls for the same MCP token share one exchange, and a caller that cancels does not fail

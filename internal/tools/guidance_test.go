@@ -1040,21 +1040,24 @@ func TestSemanticLayerGuidanceNewRecipes(t *testing.T) {
 // project filter matches only the projects a CLA group's records name, so a
 // zero from it means no CLA group was found for the project, never zero
 // signers, and the fallback is the foundation's group, reported as the
-// group's. The kubernetes example is one removable clause.
+// group's. The k8s example is one removable clause.
 func TestSemanticLayerGuidanceEasyCLAProjectFilter(t *testing.T) {
 	sl := strings.Join(strings.Fields(semanticLayerGuidance), " ")
 	_, rest, ok := strings.Cut(sl, "22. EASYCLA.")
 	if !ok {
 		t.Fatal("semantic layer guidance missing recipe 22")
 	}
-	body, _, _ := strings.Cut(rest, " 23. PROJECT MATURITY.")
+	body, _, ok := strings.Cut(rest, " 23. PROJECT MATURITY.")
+	if !ok {
+		t.Fatal("semantic layer guidance missing recipe 23, which ends recipe 22")
+	}
 	for _, want := range []string{
 		"Signatures belong to a CLA group, not a project",
 		"easycla_signature__cla_group_project_paths LIKE '%/<slug>/%' matches only the projects the group's records name",
-		"zero rows is no CLA group found for the project, never zero signers",
+		"a zero or empty result is no CLA group found for the project, never zero signers: say so",
 		"find the foundation's group by cla_group_name with cla_group_id beside it",
 		"its figures are the group's, shared by every project it covers",
-		"(e.g. kubernetes signs through the CNCF group)",
+		"(e.g. k8s signs through the CNCF group)",
 	} {
 		if !strings.Contains(body, want) {
 			t.Errorf("recipe 22 missing %q", want)

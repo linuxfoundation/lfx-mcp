@@ -924,7 +924,19 @@ func manageScopeToolCallNames(body []byte) (names []string, ok bool) {
 // the caller is authorized to invoke based on their JWT scopes and custom
 // claims. A nil value (stdio mode / no auth) registers all enabled tools
 // without restriction.
+//
+// It selects no tool suite, so no tool in a suite is registered: stdio mode
+// has no URL or header to select one with.
 func newServer(cfg Config, serviceName string, callerToken *auth.TokenInfo) *mcp.Server {
+	return newServerWithSuites(cfg, serviceName, callerToken, nil)
+}
+
+// newServerWithSuites is newServer for a request that selects the tool
+// suites named in suites (tools.ParseSuites). A tool in a suite is
+// registered only when its suite is selected, and then only if every other
+// check below passes; a tool in no suite is registered exactly as without
+// suites.
+func newServerWithSuites(cfg Config, serviceName string, callerToken *auth.TokenInfo, suites map[string]bool) *mcp.Server {
 	server := mcp.NewServer(&mcp.Implementation{
 		Name:    "lfx-mcp-server",
 		Version: Version,
@@ -995,6 +1007,15 @@ func newServer(cfg Config, serviceName string, callerToken *auth.TokenInfo) *mcp
 			name = canonical
 		}
 		enabledTools[name] = true
+	}
+
+	// A tool in a suite (tools.ToolSuites) stays enabled only when the
+	// request selects its suite. This only ever removes tools: the checks
+	// below still decide every tool that remains.
+	for name := range enabledTools {
+		if suite, ok := tools.ToolSuites[name]; ok && !suites[suite] {
+			delete(enabledTools, name)
+		}
 	}
 
 	if enabledTools["user_info"] && canRead {
@@ -1299,12 +1320,26 @@ func runStdioServer(cfg Config, otelCfg localOtel.Config, otelShutdown func(cont
 	}
 }
 
+// newRequestServer builds the server for one HTTP request: the caller's
+// verified token, and the tool suites the request selects with the `suites`
+// query parameter or the X-LFX-MCP-Suites header. A name that is no suite is
+// ignored, so a URL that names a retired suite keeps working.
+func newRequestServer(cfg Config, serviceName string, r *http.Request) *mcp.Server {
+	suites := tools.ParseSuites(r.URL.Query(), r.Header)
+	for name := range suites {
+		if !tools.IsKnownSuite(name) {
+			logger.Debug("ignoring unknown tool suite", "suite", name)
+		}
+	}
+	return newServerWithSuites(cfg, serviceName, auth.TokenInfoFromContext(r.Context()), suites)
+}
+
 func runHTTPServer(cfg Config, otelCfg localOtel.Config, otelShutdown func(context.Context) error) {
 	// Create server factory function for stateless mode. Each incoming request
 	// gets a fresh server with tools filtered to the caller's token (scopes and
-	// custom claims).
+	// custom claims) and to the tool suites the request selects.
 	createServer := func(r *http.Request) *mcp.Server {
-		return newServer(cfg, otelCfg.ServiceName, auth.TokenInfoFromContext(r.Context()))
+		return newRequestServer(cfg, otelCfg.ServiceName, r)
 	}
 
 	// Create streamable HTTP handler with stateless mode.

@@ -264,6 +264,41 @@ Notes:
 - The `user_info` tool also accepts `-lfx_token`/`LFXMCP_LFX_TOKEN` as its `/userinfo` bearer in stdio mode (the LF identity provider issues it with `openid profile email` scope, which `/userinfo` accepts regardless of the token's LFX API audience).
 - The LF account tools need `-nats_url`/`LFXMCP_NATS_URL`, the address of the LFX platform message bus, which is reachable only from inside the platform. Without it the server starts and those two tools answer that the lookup is not configured.
 
+### Tool suites (tools on trial)
+
+Some tools are tried by the people who install them before every caller sees them. Such a tool
+belongs to a **suite**, and it is listed only when your connection names its suite. Every other
+tool is listed whether or not you name a suite, so naming one only adds tools.
+
+| Suite | Tools |
+|---|---|
+| `insights-tools` | The LFX Insights tools, while they are tried |
+
+Name a suite by adding `suites` to the server URL, several separated by commas:
+
+```text
+https://mcp.lfx.dev/mcp?suites=insights-tools
+```
+
+- **Claude Desktop (personal account):** add a custom connector with that URL (see
+  [above](#claude-desktop-personal-account)). A connector's URL can't be edited: to add or drop
+  a suite, remove the connector and add it again.
+- **Claude Code:** quote the URL, or keep the plain URL and send a header instead:
+
+  ```bash
+  claude mcp add --transport http lfx-insights "https://mcp.lfx.dev/mcp?suites=insights-tools"
+  claude mcp add --transport http lfx https://mcp.lfx.dev/mcp --header "X-LFX-MCP-Suites: insights-tools"
+  ```
+
+- **Clients that can't change the URL:** send the `X-LFX-MCP-Suites` header, with the same
+  comma-separated names.
+- **LF enterprise Claude organization:** members can't add connectors; an organization admin
+  can add a connector with a suite's URL.
+
+A suite only decides which tools are listed. Each tool still needs your sign-in and permissions,
+exactly as without the suite. A name that is no suite is ignored, so a URL that names a suite
+whose tools have since moved into the normal list keeps working.
+
 ## Available Tools
 
 People data (group members, meeting registrants, past meeting participants and the people fields of

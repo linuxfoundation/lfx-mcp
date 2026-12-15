@@ -71,6 +71,15 @@ of the read scope requirement the caller must be a signed-in person whose token 
 request with no token on an HTTP server; in stdio mode, which has no token and runs for the
 person who started it, they are registered.
 
+A tool in a **tool suite** (`tools.ToolSuites`) is registered only for a request that selects
+its suite, with the `suites` query parameter on the endpoint URL or the `X-LFX-MCP-Suites`
+header, and then only if the checks above pass for it. A suite only hides tools until they are
+tried; it grants nothing. Because the server is built per request, the selection holds for
+every request of a connection, `tools/call` included. A request that selects no suite gets the
+same list it would get without suites. The list still varies only with what the request itself
+carries (its URL, headers and token), never with earlier requests, as the MCP specification
+requires of `tools/list`.
+
 ### End-user OAuth2 JWT
 
 The primary authentication path. The user completes an Auth0 authorization code flow in their

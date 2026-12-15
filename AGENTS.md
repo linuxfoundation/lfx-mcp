@@ -242,6 +242,36 @@ Adding a new write tool means registering it under `canRead` in `newServer()` (l
 
 **Staff-claim-only tools.** A tool that returns data about any LF account is staff-claim-only: it is registered only when `canRead && isStaffClaim`. `isStaffClaim` is `tools.IsStaffClaimCaller(callerToken, cfg.Mode == "stdio")`: true for a signed-in person whose token carries the `lf_staff` claim, and for a nil token in stdio mode. Unlike `isStaff` it is false for a machine account, for a static API key, and for a nil token on an HTTP server (one with no `-mcp_api.auth_servers` configured). The LF account tools (`get_lf_account`, `search_lf_accounts`) are the tools of this class today; they are the names in `staffClaimOnlyTools` (`cmd/lfx-mcp-server/lf_account_gate_test.go`), which `TestNewServer_LFAccountToolsAreStaffClaimOnly` checks for every kind of caller. A new tool of that kind uses the same gate and is added to that list; `staffOnlyTools` keeps the Lens tools only.
 
+### Tool suites
+
+A tool can belong to a **suite**: it is then listed only for a request that selects the suite,
+with the `suites` query parameter on the MCP endpoint (`/mcp?suites=insights-tools`) or the
+`X-LFX-MCP-Suites` header (`tools.SuitesQueryParam`, `tools.SuitesHeader`). Suites let a tool be
+tried by the people who install it before every caller sees it.
+
+- **Membership lives in one map**, `tools.ToolSuites` (`internal/tools/suites.go`): tool name
+  (committee-mode) to suite. A tool in no suite is not in the map. Put a tool in a suite by adding
+  its line; move it into the normal list by deleting its line; retire a suite by deleting all its
+  lines. `TestToolSuites_InsightsTools` pins the Insights tools to `insights-tools`.
+- **Selection is per request.** `newRequestServer` reads the request's suites with
+  `tools.ParseSuites` and builds the server with `newServerWithSuites`. Right after the deployment's
+  `tools` setting is read, every enabled tool whose suite is not selected is dropped; the
+  registration gates then run unchanged. So a tool is listed only when the deployment enables it,
+  its suite is selected and its own gate passes, and a `tools/call` for it on a request that does
+  not select its suite gets the SDK's unknown-tool error. `newServer` (stdio, and most tests)
+  selects no suite.
+- **A suite only hides tools; it is not a security gate.** Anyone can add `?suites=` to the URL.
+  A tool in a suite takes the same gate it would take without one (`canRead`, `isStaff`,
+  `isStaffClaim`, the people-data rule).
+- **Names** are lower-case letters, digits and hyphens, at most 64 bytes; at most 16 are read
+  per request, from the parameter and the header together. A name that is no suite is ignored and
+  logged at DEBUG, never refused, so a URL that names a retired suite keeps working.
+- **No selection is today's list.** `TestToolSuites_NoSelectionIsUnchanged` holds, for every kind
+  of caller and deployment, that a request selecting no suite gets byte for byte the list it would
+  get with no suite membership at all, minus the suites' own tools.
+  `TestToolSuites_InsightsToolsAreNeverListedWithoutTheirSuite` fails if a tool named for Insights
+  is listed without `insights-tools`.
+
 ### People data for non-staff callers
 
 Tools that return people records (group members, meeting registrants, past
@@ -405,7 +435,7 @@ when the service enforces the rule.
 2. **Define the input struct** with JSON schema tags
 3. **Implement the handler function** with tool logic
 4. **Create a registration function** calling `mcp.AddTool` directly
-5. **Call the registration function** in `main.go`, gated on `canRead` (add write tools to `tools.ManageScopeTools` too — see Scope Enforcement above), for staff-only tools on `canRead && isStaff`, or for staff-claim-only tools on `canRead && isStaffClaim`
+5. **Call the registration function** in `main.go`, gated on `canRead` (add write tools to `tools.ManageScopeTools` too — see Scope Enforcement above), for staff-only tools on `canRead && isStaff`, or for staff-claim-only tools on `canRead && isStaffClaim`. A tool that is tried before every caller sees it also gets a line in `tools.ToolSuites` (see [Tool suites](#tool-suites))
 
 ### Example Tool Implementation
 

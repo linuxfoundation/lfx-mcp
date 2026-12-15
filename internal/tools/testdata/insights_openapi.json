@@ -53,7 +53,12 @@
             "required": false,
             "description": "Maximum number of items in `data`, from 1 to 200."
           }
-        ]
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response."
+          }
+        }
       }
     },
     "/v1-alpha/projects/{slug}": {
@@ -70,7 +75,12 @@
             "name": "slug",
             "required": true
           }
-        ]
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response."
+          }
+        }
       }
     },
     "/v1-alpha/projects/{slug}/contributors/active-contributors": {
@@ -155,7 +165,12 @@
             "name": "slug",
             "required": true
           }
-        ]
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response."
+          }
+        }
       }
     },
     "/v1-alpha/collections/{slug}/contributors/active-contributors": {
@@ -228,7 +243,12 @@
             "name": "slug",
             "required": true
           }
-        ]
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response."
+          }
+        }
       }
     },
     "/v1-alpha/projects/{slug}/contributors/contributor-leaderboard": {
@@ -350,7 +370,12 @@
             "name": "slug",
             "required": true
           }
-        ]
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response."
+          }
+        }
       }
     },
     "/v1-alpha/projects/{slug}/security/vulnerabilities/summary": {
@@ -379,7 +404,12 @@
             "name": "slug",
             "required": true
           }
-        ]
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response."
+          }
+        }
       }
     },
     "/v1-alpha/projects/{slug}/security/vulnerabilities": {
@@ -482,7 +512,12 @@
             "name": "slug",
             "required": true
           }
-        ]
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response."
+          }
+        }
       }
     },
     "/v1-alpha/leaderboards/{type}": {
@@ -554,7 +589,12 @@
             "required": true,
             "description": "Leaderboard the entry ranks on."
           }
-        ]
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response."
+          }
+        }
       }
     },
     "/v1-alpha/leaderboards": {
@@ -574,7 +614,12 @@
             "required": false,
             "description": "Entries to return per leaderboard, from 1 to 20. Tied ranks can return more."
           }
-        ]
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response."
+          }
+        }
       }
     },
     "/v1-alpha/organizations/{slug}/metrics": {
@@ -592,7 +637,12 @@
             "required": true,
             "description": "The organization's slug, as in its organization page URL `https://insights.linuxfoundation.org/company/{slug}` and in the `slug` the organization leaderboards return. An earlier slug of the organization, from before a rename or a merge, gets a `308` redirect to the same endpoint with the current slug."
           }
-        ]
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response."
+          }
+        }
       }
     }
   }

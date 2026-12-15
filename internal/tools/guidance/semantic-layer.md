@@ -512,10 +512,11 @@ webinars are included). By foundation: project__foundation_slug.
 cla_employee_acknowledgements, cla_signers, cla_signing_companies, cla_groups. Group
 by easycla_signature__cla_group_name (with easycla_signature__cla_group_id: names
 repeat; companies per group sum past the total) or easycla_signature__company_name.
-Signatures belong to a CLA group, not a project: easycla_signature__cla_group_project_paths
-LIKE '%/<slug>/%' matches only the projects the group's records name, so a zero or empty
-result is no CLA group found for the project, never zero signers: say so. Then find the foundation's group
-by cla_group_name with cla_group_id beside it; its figures are the group's, shared by
+Signatures belong to a CLA group, not a project:
+easycla_signature__cla_group_project_paths LIKE '%/<slug>/%' matches only the projects
+the group's records name, so a zero or empty result is no CLA group found for the
+project, never zero signers: say so. Then find the foundation's group by
+cla_group_name with cla_group_id beside it; its figures are the group's, shared by
 every project it covers (e.g. k8s signs through the CNCF group). cla_groups
 has only cla_group__* dimensions: group it by cla_group__cla_group_name, no project filter.
 

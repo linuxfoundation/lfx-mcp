@@ -92,6 +92,39 @@ func TestServiceDebugTransport_BodyReadErrorIsReturned(t *testing.T) {
 	}
 }
 
+func TestServiceDebugTransport_BodyReadErrorKeepsStatusAndHeaders(t *testing.T) {
+	for _, status := range []int{http.StatusUnauthorized, http.StatusTooManyRequests} {
+		t.Run(http.StatusText(status), func(t *testing.T) {
+			readErr := errors.New("connection reset by peer")
+			client, _ := newDebugClientForTest(t, &stubRoundTripper{resp: &http.Response{
+				StatusCode: status,
+				Proto:      "HTTP/1.1",
+				ProtoMajor: 1,
+				ProtoMinor: 1,
+				Header:     http.Header{"Retry-After": []string{"2"}},
+				Body:       &failingBody{prefix: strings.NewReader(`{"code":`), err: readErr},
+			}})
+
+			resp, err := client.GetResponse(context.Background(), "/v1-alpha/projects/k8s", nil)
+			if !errors.Is(err, readErr) {
+				t.Errorf("error = %v, want the body read error", err)
+			}
+			if err != nil && !strings.Contains(err.Error(), "/v1-alpha/projects/k8s") {
+				t.Errorf("the error must name the request path, got %v", err)
+			}
+			if resp == nil {
+				t.Fatal("response = nil, want the status and headers kept")
+			}
+			if resp.StatusCode != status {
+				t.Errorf("StatusCode = %d, want %d", resp.StatusCode, status)
+			}
+			if got := resp.Header.Get("Retry-After"); got != "2" {
+				t.Errorf("Retry-After = %q, want 2", got)
+			}
+		})
+	}
+}
+
 type recordingRoundTripper struct {
 	auth string
 	body string

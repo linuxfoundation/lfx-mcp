@@ -232,6 +232,37 @@ func TestGet_NonSuccessStatus(t *testing.T) {
 	}
 }
 
+func TestGetResponse_KeepsHeaders(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/limited" || r.URL.Query().Get("page") != "2" {
+			t.Errorf("unexpected request %s", r.URL)
+		}
+		if got := r.Header.Get("Authorization"); got != "Bearer key" {
+			t.Errorf("Authorization = %q", got)
+		}
+		w.Header().Set("Retry-After", "3")
+		w.WriteHeader(http.StatusTooManyRequests)
+		_, _ = w.Write([]byte(`{"code":"rate_limit_exceeded"}`)) //nolint:errcheck // Test handler write errors are not actionable.
+	}))
+	defer server.Close()
+
+	client, _ := NewClient(Config{BaseURL: server.URL, TokenSource: staticToken("key"), HTTPClient: server.Client()})
+
+	resp, err := client.GetResponse(context.Background(), "/limited", url.Values{"page": {"2"}})
+	if err != nil {
+		t.Fatalf("GetResponse should not return error for non-2xx status: %v", err)
+	}
+	if resp.StatusCode != http.StatusTooManyRequests {
+		t.Errorf("StatusCode = %d, want 429", resp.StatusCode)
+	}
+	if got := resp.Header.Get("Retry-After"); got != "3" {
+		t.Errorf("Retry-After = %q, want 3", got)
+	}
+	if string(resp.Body) != `{"code":"rate_limit_exceeded"}` {
+		t.Errorf("unexpected body: %s", resp.Body)
+	}
+}
+
 func TestGet_TrailingSlashBaseURL(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		// Should NOT have double slash.

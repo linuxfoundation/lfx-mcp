@@ -78,9 +78,27 @@ func NewClient(cfg Config) (*Client, error) {
 	}, nil
 }
 
+// Response is a service API response. A non-2xx status is a Response, not an
+// error.
+type Response struct {
+	StatusCode int
+	Header     http.Header
+	Body       []byte
+}
+
 // Get performs a GET request to the given path with optional query parameters.
 // Returns the response body, HTTP status code, and any error.
 func (c *Client) Get(ctx context.Context, path string, query url.Values) ([]byte, int, error) {
+	resp, err := c.GetResponse(ctx, path, query)
+	if resp == nil {
+		return nil, 0, err
+	}
+	return resp.Body, resp.StatusCode, err
+}
+
+// GetResponse is Get for callers that need the response headers, such as
+// Retry-After.
+func (c *Client) GetResponse(ctx context.Context, path string, query url.Values) (*Response, error) {
 	fullURL := c.baseURL + path
 	if len(query) > 0 {
 		fullURL += "?" + query.Encode()
@@ -88,10 +106,10 @@ func (c *Client) Get(ctx context.Context, path string, query url.Values) ([]byte
 
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, fullURL, nil)
 	if err != nil {
-		return nil, 0, fmt.Errorf("failed to create GET request: %w", err)
+		return nil, fmt.Errorf("failed to create GET request: %w", err)
 	}
 
-	return c.do(req)
+	return c.doResponse(req)
 }
 
 // PostJSON performs a POST request with a JSON body.
@@ -141,24 +159,34 @@ func (c *Client) PostMultipart(ctx context.Context, path string, fields map[stri
 
 // do executes an HTTP request with bearer token authentication.
 func (c *Client) do(req *http.Request) ([]byte, int, error) {
+	resp, err := c.doResponse(req)
+	if resp == nil {
+		return nil, 0, err
+	}
+	return resp.Body, resp.StatusCode, err
+}
+
+// doResponse returns a Response without a body, alongside the error, when the
+// body can't be read, so callers still see the status.
+func (c *Client) doResponse(req *http.Request) (*Response, error) {
 	token, err := c.tokenSource.GetToken(req.Context())
 	if err != nil {
-		return nil, 0, fmt.Errorf("failed to get bearer token: %w", err)
+		return nil, fmt.Errorf("failed to get bearer token: %w", err)
 	}
 	req.Header.Set("Authorization", "Bearer "+token)
 
 	resp, err := c.httpClient.Do(req)
 	if err != nil {
-		return nil, 0, fmt.Errorf("request failed: %w", err)
+		return nil, fmt.Errorf("request failed: %w", err)
 	}
 	defer resp.Body.Close() //nolint:errcheck // Response body close errors are not actionable after reading.
 
 	body, err := io.ReadAll(resp.Body)
 	if err != nil {
-		return nil, resp.StatusCode, fmt.Errorf("failed to read response body: %w", err)
+		return &Response{StatusCode: resp.StatusCode, Header: resp.Header}, fmt.Errorf("failed to read response body: %w", err)
 	}
 
-	return body, resp.StatusCode, nil
+	return &Response{StatusCode: resp.StatusCode, Header: resp.Header, Body: body}, nil
 }
 
 // wrapWithDebugTransport wraps an HTTP client with wire-level request/response logging.
@@ -211,7 +239,9 @@ func (dt *serviceDebugTransport) RoundTrip(req *http.Request) (*http.Response, e
 	// response is handed on as if intact, so the failure only surfaces from
 	// whatever reads the body next, detached from this request. Reading first
 	// turns it into this request's error, naming the path, and hands the
-	// caller the full body.
+	// caller the full body. On a failed read the response is still handed on,
+	// with a body that fails the same way, because callers branch on its
+	// status and headers (a 401, a 429's Retry-After).
 	if resp.Body == nil {
 		resp.Body = http.NoBody
 	}
@@ -221,7 +251,10 @@ func (dt *serviceDebugTransport) RoundTrip(req *http.Request) (*http.Response, e
 	}
 	if readErr != nil {
 		dt.logger.Error("failed to read inbound response body", "error", readErr, "url", req.URL.String())
-		return nil, fmt.Errorf("reading %s response body: %w", req.URL.Path, readErr)
+		resp.Body = io.NopCloser(io.MultiReader(bytes.NewReader(body), failedRead{
+			err: fmt.Errorf("reading %s response body: %w", req.URL.Path, readErr),
+		}))
+		return resp, nil
 	}
 	resp.Body = io.NopCloser(bytes.NewReader(body))
 
@@ -236,4 +269,12 @@ func (dt *serviceDebugTransport) RoundTrip(req *http.Request) (*http.Response, e
 	resp.Body = io.NopCloser(bytes.NewReader(body))
 
 	return resp, nil
+}
+
+type failedRead struct {
+	err error
+}
+
+func (f failedRead) Read([]byte) (int, error) {
+	return 0, f.err
 }

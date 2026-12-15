@@ -588,7 +588,7 @@ while the top parent is right. account_attribution_source ('own_account',
 'verified_email_domain', 'lf_internal', 'unattributed') splits strict CRM figures
 (own_account) from "with email domains": show the split when the caller wants CRM-only
 figures. Unattributed rows stay, so a company figure is still a floor. account__*
-(recipes 6, 14) is the row's own account only and does not change.
+(recipes 6, 12, 14) is the row's own account only and does not change.
 
 28. CROSS-DOMAIN OVERLAP ("people at events who also took training", "how many
 people are active in two or more areas"). people_active, people_in_events,

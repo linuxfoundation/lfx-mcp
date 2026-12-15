@@ -92,6 +92,55 @@ func TestServiceDebugTransport_BodyReadErrorIsReturned(t *testing.T) {
 	}
 }
 
+type recordingRoundTripper struct {
+	auth string
+	body string
+}
+
+func (r *recordingRoundTripper) RoundTrip(req *http.Request) (*http.Response, error) {
+	r.auth = req.Header.Get("Authorization")
+	if req.Body != nil {
+		body, err := io.ReadAll(req.Body)
+		if err != nil {
+			return nil, err
+		}
+		r.body = string(body)
+	}
+	return &http.Response{StatusCode: http.StatusOK, Proto: "HTTP/1.1", ProtoMajor: 1, ProtoMinor: 1, Body: http.NoBody}, nil
+}
+
+func TestServiceDebugTransport_RedactsBearerToken(t *testing.T) {
+	const secret = "exchanged-user-token-d41d8cd9"
+	upstream := &recordingRoundTripper{}
+	var logs bytes.Buffer
+	client, err := NewClient(Config{
+		BaseURL:     "https://service.example.test",
+		TokenSource: staticToken(secret),
+		HTTPClient:  &http.Client{Transport: upstream},
+		DebugLogger: slog.New(slog.NewTextHandler(&logs, &slog.HandlerOptions{Level: slog.LevelDebug})),
+	})
+	if err != nil {
+		t.Fatalf("NewClient: %v", err)
+	}
+
+	if _, _, err := client.PostJSON(context.Background(), "/v1/things", map[string]int{"count": 7}); err != nil {
+		t.Fatalf("PostJSON: %v", err)
+	}
+
+	if upstream.auth != "Bearer "+secret {
+		t.Errorf("upstream Authorization = %q, want the real bearer token", upstream.auth)
+	}
+	if upstream.body != `{"count":7}` {
+		t.Errorf("upstream body = %q, want the full request body", upstream.body)
+	}
+	if strings.Contains(logs.String(), secret) {
+		t.Errorf("debug logs carry the bearer token:\n%s", logs.String())
+	}
+	if !strings.Contains(logs.String(), "serviceapi outbound request") || !strings.Contains(logs.String(), `{\"count\":7}`) {
+		t.Errorf("the debug dump must still carry the request body, got logs:\n%s", logs.String())
+	}
+}
+
 func TestServiceDebugTransport_HealthyBodyReachesCallerIntact(t *testing.T) {
 	const payload = `{"items": [{"uid": "m-1"}], "total": 1}`
 	body := &failingBody{prefix: strings.NewReader(payload), err: io.EOF}

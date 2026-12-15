@@ -11,9 +11,10 @@ import (
 // InsightsConfig holds configuration shared by the LFX Insights tools.
 type InsightsConfig struct {
 	APIURL string
-	// TokenSource yields the signed-in caller's Insights-audience token. It
-	// refuses stdio, API-key and M2M callers (ADR-0027).
-	TokenSource serviceapi.TokenSource
+	// Client calls the versioned Insights API as the signed-in caller. It
+	// refuses stdio, API-key and M2M callers before sending anything
+	// (ADR-0027).
+	Client *serviceapi.Client
 }
 
 var insightsConfig *InsightsConfig

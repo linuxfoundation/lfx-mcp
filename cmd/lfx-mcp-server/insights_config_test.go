@@ -4,7 +4,133 @@
 // Package main provides the LFX MCP server binary with support for stdio and HTTP transports.
 package main
 
-import "testing"
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"net/http"
+	"net/http/httptest"
+	"sync/atomic"
+	"testing"
+
+	"github.com/linuxfoundation/lfx-mcp/internal/lfxv2"
+	"github.com/modelcontextprotocol/go-sdk/auth"
+)
+
+type insightsStubs struct {
+	auth0Calls  atomic.Int32
+	workerCalls atomic.Int32
+	lastAuth    atomic.Value
+	lastPath    atomic.Value
+	cfg         Config
+}
+
+func newInsightsStubs(t *testing.T) *insightsStubs {
+	t.Helper()
+	stubs := &insightsStubs{}
+
+	auth0 := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		stubs.auth0Calls.Add(1)
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(lfxv2.TokenExchangeResponse{
+			AccessToken: "insights-user-token",
+			TokenType:   "Bearer",
+			ExpiresIn:   3600,
+		})
+	}))
+	t.Cleanup(auth0.Close)
+
+	worker := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		stubs.workerCalls.Add(1)
+		stubs.lastAuth.Store(r.Header.Get("Authorization"))
+		stubs.lastPath.Store(r.URL.Path)
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"slug":"kubernetes"}`))
+	}))
+	t.Cleanup(worker.Close)
+
+	stubs.cfg = Config{
+		Mode:                "http",
+		TokenEndpoint:       auth0.URL,
+		ClientID:            "mcp-client",
+		ClientSecret:        "mcp-secret",
+		InsightsAPIURL:      worker.URL + "/",
+		InsightsAPIAudience: "https://insights.example/api",
+	}
+	return stubs
+}
+
+func TestNewInsightsConfigNotConfigured(t *testing.T) {
+	insights, err := newInsightsConfig(Config{Mode: "http"}, nil)
+	if err != nil {
+		t.Fatalf("newInsightsConfig: %v", err)
+	}
+	if insights != nil {
+		t.Errorf("insights config = %+v, want nil when the Insights API is not configured", insights)
+	}
+}
+
+func TestInsightsClientSendsExchangedToken(t *testing.T) {
+	stubs := newInsightsStubs(t)
+	insights, err := newInsightsConfig(stubs.cfg, nil)
+	if err != nil {
+		t.Fatalf("newInsightsConfig: %v", err)
+	}
+	if insights == nil || insights.Client == nil {
+		t.Fatalf("insights config = %+v, want a client", insights)
+	}
+
+	ctx := lfxv2.WithMCPToken(context.Background(), "signed-in-user-mcp-token")
+	body, status, err := insights.Client.Get(ctx, "/projects/kubernetes", nil)
+	if err != nil {
+		t.Fatalf("Get: %v", err)
+	}
+	if status != http.StatusOK || string(body) != `{"slug":"kubernetes"}` {
+		t.Errorf("Get = %d %s, want 200 with the Worker's body", status, body)
+	}
+	if got := stubs.lastAuth.Load(); got != "Bearer insights-user-token" {
+		t.Errorf("Authorization = %q, want the exchanged Insights token", got)
+	}
+	if got := stubs.lastPath.Load(); got != "/v1-alpha/projects/kubernetes" {
+		t.Errorf("path = %q, want /v1-alpha/projects/kubernetes", got)
+	}
+}
+
+func TestInsightsClientRefusesCallersWithoutUser(t *testing.T) {
+	apiKeyToken, err := lfxv2.ExtractMCPToken(&auth.TokenInfo{Extra: map[string]any{"api_key_auth": true}})
+	if err != nil {
+		t.Fatalf("ExtractMCPToken: %v", err)
+	}
+
+	cases := []struct {
+		name string
+		ctx  context.Context
+	}{
+		{name: "no MCP token", ctx: context.Background()},
+		{name: "static API key", ctx: lfxv2.WithMCPToken(context.Background(), apiKeyToken)},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			stubs := newInsightsStubs(t)
+			insights, err := newInsightsConfig(stubs.cfg, nil)
+			if err != nil {
+				t.Fatalf("newInsightsConfig: %v", err)
+			}
+
+			_, _, err = insights.Client.Get(tc.ctx, "/projects/kubernetes", nil)
+			if !errors.Is(err, lfxv2.ErrNoUserToken) {
+				t.Errorf("Get error = %v, want ErrNoUserToken", err)
+			}
+			if n := stubs.auth0Calls.Load(); n != 0 {
+				t.Errorf("Auth0 called %d times, want none", n)
+			}
+			if n := stubs.workerCalls.Load(); n != 0 {
+				t.Errorf("Worker called %d times, want none", n)
+			}
+		})
+	}
+}
 
 func TestNewInsightsTokenSource(t *testing.T) {
 	configured := Config{

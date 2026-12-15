@@ -285,7 +285,7 @@ func loadConfig(args []string) Config {
 	f.String("onboarding_api_audience", "", "Auth0 resource server audience for the member onboarding API")
 	f.String("lens_api_url", "", "Base URL of the LFX Lens service")
 	f.String("lens_api_audience", "", "Auth0 resource server audience for the LFX Lens API")
-	f.String("insights_api_url", "", "Base URL of the LFX Insights API")
+	f.String("insights_api_url", "", "Base URL of the LFX Insights API, without the version path")
 	f.String("insights_api_audience", "", "Auth0 resource server audience for the LFX Insights API (token exchange, HTTP mode only)")
 	f.String("nats_url", "", "URL of the LFX platform message bus (NATS), used by the LF account tools")
 
@@ -543,14 +543,15 @@ func main() {
 		}
 	}
 
-	if insightsTokens, err := newInsightsTokenSource(cfg); err != nil {
-		logger.Warn("failed to create Insights token exchange client - Insights tools will not be available", errKey, err)
-	} else if insightsTokens != nil {
-		tools.SetInsightsConfig(&tools.InsightsConfig{
-			APIURL:      cfg.InsightsAPIURL,
-			TokenSource: insightsTokens,
-		})
-		logger.Info("LFX Insights token exchange configured", "url", cfg.InsightsAPIURL)
+	var insightsDebugLogger *slog.Logger
+	if cfg.DebugTraffic {
+		insightsDebugLogger = logger
+	}
+	if insights, err := newInsightsConfig(cfg, insightsDebugLogger); err != nil {
+		logger.Warn("failed to create Insights API client - Insights tools will not be available", errKey, err)
+	} else if insights != nil {
+		tools.SetInsightsConfig(insights)
+		logger.Info("LFX Insights API client configured", "url", cfg.InsightsAPIURL)
 	}
 
 	// Connect the LF account tools to the auth service on the platform
@@ -631,6 +632,33 @@ func newInsightsTokenSource(cfg Config) (*lfxv2.UserTokenSource, error) {
 		return nil, err
 	}
 	return lfxv2.NewUserTokenSource(exchanger)
+}
+
+// insightsAPIVersionPath stays on /v1-alpha until the Insights API ships /v1
+// and announces the move with Deprecation and Sunset headers.
+const insightsAPIVersionPath = "/v1-alpha"
+
+const insightsRequestTimeout = 30 * time.Second
+
+// newInsightsConfig returns nil, nil when the Insights API is not configured.
+func newInsightsConfig(cfg Config, debugLogger *slog.Logger) (*tools.InsightsConfig, error) {
+	tokens, err := newInsightsTokenSource(cfg)
+	if err != nil || tokens == nil {
+		return nil, err
+	}
+	client, err := serviceapi.NewClient(serviceapi.Config{
+		BaseURL:     strings.TrimSuffix(cfg.InsightsAPIURL, "/") + insightsAPIVersionPath,
+		TokenSource: tokens,
+		HTTPClient: &http.Client{
+			Timeout:   insightsRequestTimeout,
+			Transport: otelhttp.NewTransport(http.DefaultTransport),
+		},
+		DebugLogger: debugLogger,
+	})
+	if err != nil {
+		return nil, err
+	}
+	return &tools.InsightsConfig{APIURL: cfg.InsightsAPIURL, Client: client}, nil
 }
 
 // accountLookupWired reports whether the server connects the LF account

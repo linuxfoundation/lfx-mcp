@@ -10,6 +10,7 @@ A [Model Context Protocol](https://modelcontextprotocol.io/) (MCP) server that c
 - **Track project meetings** — Find upcoming meetings, registrants, past participants, and AI-generated summaries
 - **Query membership** — Search project memberships by tier, status, organization, and more; get and manage key contacts
 - **Analyze data with LFX Lens** — Compare and report on project activities and contributions over time
+- **Read LFX Insights metrics** — Project and collection health from the LFX Insights API, as the signed-in user (on trial; see [LFX Insights](#lfx-insights))
 - ... and more!
 
 ## Connecting to the LFX MCP Server
@@ -314,6 +315,8 @@ https://mcp.lfx.dev/mcp?suites=insights-tools
 - **Local (stdio) mode:** set `-suites`/`LFXMCP_SUITES` to the same comma-separated names.
 - **Clients that can't change the URL:** send the `X-LFX-MCP-Suites` header, with the same
   comma-separated names.
+- **Other clients** (Goose, OpenCode, Zed, Visual Studio Code, Cursor, ChatGPT, mcp-remote, MCP
+  Inspector): use the suite's URL wherever their section above uses `https://mcp.lfx.dev/mcp`.
 - **LF enterprise Claude organization:** the provisioned **LFX** connector uses the plain URL.
   Where adding custom connectors is turned off for members, an organization admin can add a
   connector with a suite's URL.
@@ -464,6 +467,11 @@ These tools are listed only when the deployment sets `insights_api_url`/`LFXMCP_
 | `query_lfx_insights`   | Read project and collection health metrics from the Insights API, for explicit dates                 |
 
 When `query_lfx_insights` is called with a project slug Insights does not know, it returns the close project slugs Insights suggests, with their names. It never retries on its own: the caller picks a slug and calls again.
+
+- **Periods** are whole UTC days: `start_date` is inclusive and `end_date` exclusive (the day after the last day counted). Without them the period is the 12 months before today; today is left out because its data is still arriving.
+- **Organization endpoints** need an LFX membership (the [premium tier](https://insights.linuxfoundation.org/docs/api/authentication#what-determines-your-rate-limit)). Without one, the tool says so instead of returning data.
+- **Rate limit:** Insights limits each user per second, and the limit is shared with that user's own Insights API tokens. Make calls one at a time; when the limit is hit, the tool says how long to wait.
+- **Size:** a response over 64 KiB is cut, and the result says so with ways to narrow the query. The server reads at most 8 MiB of any Insights reply.
 
 ### B2B Organizations
 

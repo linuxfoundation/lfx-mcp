@@ -42,7 +42,10 @@ rather than treating it as an MCP access problem.
 - manage a committee and its members, or create and manage committees across a project;
 - send emails from a project's templates and give people roles on its Discord server, where the project has
   these set up (these two are MCP features that LFX Self Serve does not have);
-- see an organization's memberships, key contacts and committee seats.
+- see an organization's memberships, key contacts and committee seats;
+- read LFX Insights metrics for projects and collections, with the same access your LFID has in LFX Insights:
+  organization data there needs an LFX membership (the premium tier). These tools are on trial and appear only
+  when you connect with the `insights-tools` suite (see [Connecting your client](#connecting-your-client-personal-accounts)).
 
 **You cannot:**
 
@@ -50,7 +53,7 @@ rather than treating it as an MCP access problem.
   or have been granted explicit access to the project or committee it belongs to;
 - see a mailing list's members unless you manage or audit that mailing list (you always see your own
   subscriptions); this follows the platform's intended rule and is stricter than what LFX Self Serve shows today;
-- access LFX Insights or other Linux Foundation analytics and reporting data;
+- access Linux Foundation analytics and reporting data other than LFX Insights;
 - make changes your LFX roles do not allow.
 
 If you sign in with a Linux Foundation staff account, you will also see internal reporting and data tools. They
@@ -89,12 +92,17 @@ claude mcp add --transport http lfx https://mcp.lfx.dev/mcp
 [README](../README.md#connecting-to-the-lfx-mcp-server). If you use the Linux Foundation's enterprise Claude, the
 connector is already set up; see [Claude (LF enterprise)](../README.md#claude-lf-enterprise) to connect.
 
+**LFX Insights tools.** To add them, use `https://mcp.lfx.dev/mcp?suites=insights-tools` as the URL in any of the
+steps above (in Claude Code, quote it). See [Tool suites](../README.md#tool-suites-tools-on-trial) for other ways
+to select the suite.
+
 If sign-in is refused, the request may not be complete yet or you signed in with a different account; comment on
 your issue.
 
 ## Good to know
 
 - Your assistant acts as you. Do not share your login or session with other people or with shared bots.
+- LFX Insights calls count against your own Insights rate limit, the one your Insights API tokens share.
 - Transcripts and summaries contain what participants said. Treat them as you would the recording, under your
   foundation's rules and the Linux Foundation
   [privacy policy](https://www.linuxfoundation.org/legal/privacy-policy).

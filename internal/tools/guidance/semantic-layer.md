@@ -561,7 +561,7 @@ only cohorts whose outcome is known count. Lapse means not a member of that
 foundation, of any tier, 12 months later: a point-in-time rule, NOT the PCC churn and
 NOT the North Star 90-day rule. Answer "not a member a year later", never "churned"
 bare. Rates are per foundation (cohort_key__foundation_slug); across foundations an
-organisation counts once.
+organisation counts once, as lapsed if it lapsed in any of them.
 
 ## Worked examples (verified live)
 

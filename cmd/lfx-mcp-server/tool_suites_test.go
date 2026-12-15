@@ -367,6 +367,8 @@ func TestToolSuites_SelectedOverHTTP(t *testing.T) {
 	for name, got := range map[string][]string{
 		"query parameter":  listOver(t, ts.URL+"?suites="+testSuite, http.DefaultTransport),
 		"header":           listOver(t, ts.URL, headerTransport{tools.SuitesHeader, testSuite}),
+		"both":             listOver(t, ts.URL+"?suites="+testSuite, headerTransport{tools.SuitesHeader, testSuite}),
+		"each names half":  listOver(t, ts.URL+"?suites=nope", headerTransport{tools.SuitesHeader, testSuite}),
 		"unknown and real": listOver(t, ts.URL+"?suites=nope,"+testSuite, http.DefaultTransport),
 	} {
 		if !slices.Equal(sortedCopy(got), withSuite) {

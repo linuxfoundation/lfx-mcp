@@ -468,6 +468,7 @@ These tools are listed only when the deployment sets `insights_api_url`/`LFXMCP_
 
 When `query_lfx_insights` is called with a project slug Insights does not know, it returns the close project slugs Insights suggests, with their names. It never retries on its own: the caller picks a slug and calls again.
 
+- **Deployment:** an HTTP server also needs `insights_api_audience`/`LFXMCP_INSIGHTS_API_AUDIENCE`, the audience it exchanges the user's token for; without it the tools are not listed.
 - **Periods** are whole UTC days: `start_date` is inclusive and `end_date` exclusive (the day after the last day counted). Without them the period is the 12 months before today; today is left out because its data is still arriving.
 - **Organization endpoints** need an LFX membership (the [premium tier](https://insights.linuxfoundation.org/docs/api/authentication#what-determines-your-rate-limit)). Without one, the tool says so instead of returning data.
 - **Rate limit:** Insights limits each user per second, and the limit is shared with that user's own Insights API tokens. Make calls one at a time; when the limit is hit, the tool says how long to wait.

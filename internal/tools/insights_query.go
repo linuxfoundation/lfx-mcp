@@ -37,7 +37,7 @@ const (
 
 const queryLFXInsightsDescription = `Run one GET endpoint of the LFX Insights API as the signed-in user and return its JSON. Find endpoints, their parameters and project or collection slugs with explore_lfx_insights first.
 
-path is the endpoint path with its parameters filled in, such as /projects/kubernetes/contributors/active-contributors or /projects. params holds the endpoint's query parameters, such as {"granularity": "monthly"} or {"sourceId": "<LFX project id>"}; a list sends a parameter that takes several values, such as repos. A path or parameter the API's OpenAPI spec doesn't list is refused before any call.
+path is the endpoint path with its parameters filled in, such as /projects/kubernetes/contributors/active-contributors or /projects. params holds the endpoint's query parameters, such as {"granularity": "monthly"}; a list sends a parameter that takes several values, such as repos. A path or parameter the API's OpenAPI spec doesn't list is refused before any call.
 
 Endpoints with a period always get explicit whole UTC days: start_date is inclusive and end_date is exclusive, the day after the last day counted. Without them the period is the 12 months before today; today is left out because its data is still arriving.
 

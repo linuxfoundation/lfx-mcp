@@ -23,6 +23,10 @@ import (
 	"strings"
 	"syscall"
 	"time"
+	// The published image has no zone files, so the binary carries the IANA
+	// time zone database: without it time.LoadLocation fails for every zone
+	// but UTC, and the meeting write tools reject every valid timezone.
+	_ "time/tzdata"
 
 	"github.com/knadh/koanf/providers/basicflag"
 	"github.com/knadh/koanf/providers/env/v2"

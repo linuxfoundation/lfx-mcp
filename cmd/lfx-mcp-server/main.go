@@ -90,6 +90,15 @@ type Config struct {
 	LensAPIAudience       string `koanf:"lens_api_audience"`
 	InsightsAPIURL        string `koanf:"insights_api_url"`
 	InsightsAPIAudience   string `koanf:"insights_api_audience"`
+	// InsightsToken is a developer's Insights personal access token (lfi_...).
+	// Dev and staging have no Insights API, so this is the only way to run
+	// the Insights tools before prod. Stdio mode only: in HTTP mode one
+	// person's token would answer for every caller.
+	InsightsToken string `koanf:"insights_token"`
+
+	// Suites are the tool suites a stdio server lists (tools.ToolSuites). In
+	// HTTP mode each request selects its own, so the setting is refused there.
+	Suites []string `koanf:"suites"`
 
 	// NATSURL is the address of the LFX platform message bus, which the LF
 	// account tools use to ask the auth service. Empty: those tools answer
@@ -291,6 +300,8 @@ func loadConfig(args []string) Config {
 	f.String("lens_api_audience", "", "Auth0 resource server audience for the LFX Lens API")
 	f.String("insights_api_url", "", "Base URL of the LFX Insights API, without the version path")
 	f.String("insights_api_audience", "", "Auth0 resource server audience for the LFX Insights API (token exchange, HTTP mode only)")
+	f.String("insights_token", "", "Insights personal access token (lfi_...), sent as-is to the Insights API (stdio mode only, for local development)")
+	f.String("suites", "", "Comma-separated tool suites to list (stdio mode only; in HTTP mode each request selects its own)")
 	f.String("nats_url", "", "URL of the LFX platform message bus (NATS), used by the LF account tools")
 
 	if err := f.Parse(args); err != nil {
@@ -304,7 +315,7 @@ func loadConfig(args []string) Config {
 		// rather than falling through as a bare string: mapstructure's
 		// StringToSliceHookFunc splits "" into []string{""} (length 1), which would
 		// make len(cfg.MCPAPI.AuthServers) > 0 true even when unset.
-		if key == "tools" || key == "mcp_api.auth_servers" || key == "mcp_api.scopes" {
+		if key == "tools" || key == "suites" || key == "mcp_api.auth_servers" || key == "mcp_api.scopes" {
 			result, err := splitTrimmed(value)
 			if err != nil {
 				fmt.Fprintf(os.Stderr, "Invalid value for -%s flag: %v\n", key, err)
@@ -328,7 +339,7 @@ func loadConfig(args []string) Config {
 			key = strings.ReplaceAll(key, "http_", "http.")
 			// Handle comma-separated lists. An empty value must yield an empty
 			// slice rather than a bare string (see the flag provider above for why).
-			if key == "tools" || key == "mcp_api.auth_servers" || key == "mcp_api.scopes" {
+			if key == "tools" || key == "suites" || key == "mcp_api.auth_servers" || key == "mcp_api.scopes" {
 				result, err := splitTrimmed(v)
 				if err != nil {
 					fmt.Fprintf(os.Stderr, "Invalid value for %s: %v\n", k, err)
@@ -547,6 +558,18 @@ func main() {
 		}
 	}
 
+	if err := validateInsightsToken(cfg); err != nil {
+		logger.With(errKey, err).Error("invalid configuration")
+		os.Exit(1)
+	}
+	if err := validateSuites(cfg); err != nil {
+		logger.With(errKey, err).Error("invalid configuration")
+		os.Exit(1)
+	}
+	if cfg.InsightsToken != "" {
+		logger.Warn("insights_token is set: the Insights tools call the Insights API with this personal access token. For local development only.")
+	}
+
 	var insightsDebugLogger *slog.Logger
 	if cfg.DebugTraffic {
 		insightsDebugLogger = logger
@@ -621,11 +644,52 @@ func newTokenExchangeClient(cfg Config, audience string) (*lfxv2.TokenExchangeCl
 	})
 }
 
+func validateSuites(cfg Config) error {
+	if len(cfg.Suites) > 0 && cfg.Mode != "stdio" {
+		return fmt.Errorf("suites is only supported in stdio mode; in HTTP mode each request selects its suites")
+	}
+	return nil
+}
+
+// stdioSuites reads the suites setting with the rules a request's suites
+// follow (tools.ParseSuites), so a name means the same in both modes.
+func stdioSuites(cfg Config) map[string]bool {
+	return tools.ParseSuites(url.Values{tools.SuitesQueryParam: {strings.Join(cfg.Suites, ",")}}, nil)
+}
+
+// newStdioServer is the server of a stdio process: no caller token, and the
+// suites of the suites setting.
+func newStdioServer(cfg Config, serviceName string) *mcp.Server {
+	return newServerWithSuites(cfg, serviceName, nil, stdioSuites(cfg))
+}
+
+func validateInsightsToken(cfg Config) error {
+	if cfg.InsightsToken == "" {
+		return nil
+	}
+	if cfg.Mode != "stdio" {
+		return fmt.Errorf("insights_token is only supported in stdio mode")
+	}
+	if cfg.InsightsAPIURL == "" {
+		return fmt.Errorf("insights_token needs insights_api_url")
+	}
+	return nil
+}
+
 // newInsightsTokenSource returns nil, nil when the Insights API is not
-// configured. Stdio mode never gets one: ADR-0027 leaves stdio callers out,
-// since they have no signed-in person to exchange for.
-func newInsightsTokenSource(cfg Config) (*lfxv2.UserTokenSource, error) {
-	if cfg.Mode != "http" || cfg.InsightsAPIURL == "" || cfg.InsightsAPIAudience == "" {
+// configured. Stdio mode gets one only with insights_token: ADR-0027 leaves
+// stdio callers out, since they have no signed-in person to exchange for.
+func newInsightsTokenSource(cfg Config) (serviceapi.TokenSource, error) {
+	if cfg.InsightsAPIURL == "" {
+		return nil, nil
+	}
+	if cfg.InsightsToken != "" {
+		if err := validateInsightsToken(cfg); err != nil {
+			return nil, err
+		}
+		return serviceapi.NewStaticTokenSource(cfg.InsightsToken)
+	}
+	if cfg.Mode != "http" || cfg.InsightsAPIAudience == "" {
 		return nil, nil
 	}
 	if cfg.TokenEndpoint == "" || cfg.ClientID == "" {
@@ -658,7 +722,11 @@ func newInsightsConfig(cfg Config, debugLogger *slog.Logger) (*tools.InsightsCon
 	if err != nil {
 		return nil, err
 	}
-	return &tools.InsightsConfig{APIURL: cfg.InsightsAPIURL, Client: client}, nil
+	return &tools.InsightsConfig{
+		APIURL:     cfg.InsightsAPIURL,
+		Client:     client,
+		LocalToken: cfg.InsightsToken != "",
+	}, nil
 }
 
 // accountLookupWired reports whether the server connects the LF account
@@ -925,8 +993,7 @@ func manageScopeToolCallNames(body []byte) (names []string, ok bool) {
 // claims. A nil value (stdio mode / no auth) registers all enabled tools
 // without restriction.
 //
-// It selects no tool suite, so no tool in a suite is registered: stdio mode
-// has no URL or header to select one with.
+// It selects no tool suite, so no tool in a suite is registered.
 func newServer(cfg Config, serviceName string, callerToken *auth.TokenInfo) *mcp.Server {
 	return newServerWithSuites(cfg, serviceName, callerToken, nil)
 }
@@ -1234,8 +1301,12 @@ func newServerWithSuites(cfg Config, serviceName string, callerToken *auth.Token
 
 	// explore_lfx_insights serves its cached spec without asking upstream who
 	// the caller is, so this gate is what keeps both Insights tools from
-	// callers with no signed-in person behind the token.
-	if canRead && tools.IsSignedInPersonCaller(callerToken) && tools.InsightsConfigured() {
+	// callers with no signed-in person behind the token. The one exception is
+	// a developer running stdio with their own insights_token, who is the
+	// person behind every call. The mode check repeats the startup refusal of
+	// insights_token in HTTP mode.
+	insightsLocalCaller := cfg.Mode == "stdio" && tools.IsInsightsLocalCaller(callerToken)
+	if canRead && (tools.IsSignedInPersonCaller(callerToken) || insightsLocalCaller) && tools.InsightsConfigured() {
 		if enabledTools["query_lfx_insights"] {
 			tools.RegisterQueryLFXInsights(server)
 		}
@@ -1297,7 +1368,7 @@ func runStdioServer(cfg Config, otelCfg localOtel.Config, otelShutdown func(cont
 	// without restriction (stdio has no MCP-level auth context; a static
 	// lfx_token, if configured, authenticates LFX API calls directly and
 	// carries no MCP scopes of its own).
-	server := newServer(cfg, otelCfg.ServiceName, nil)
+	server := newStdioServer(cfg, otelCfg.ServiceName)
 
 	// Run the server on stdio transport.
 	if err := server.Run(ctx, &mcp.StdioTransport{}); err != nil {

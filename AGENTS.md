@@ -268,8 +268,9 @@ tried by the people who install it before every caller sees it.
   `tools` setting is read, every enabled tool whose suite is not selected is dropped; the
   registration gates then run unchanged. So a tool is listed only when the deployment enables it,
   its suite is selected and its own gate passes, and a `tools/call` for it on a request that does
-  not select its suite gets the SDK's unknown-tool error. `newServer` (stdio, and most tests)
-  selects no suite.
+  not select its suite gets the SDK's unknown-tool error. `newServer` (most tests)
+  selects no suite; a stdio server selects the suites in its `suites` setting (`stdioSuites`,
+  read with the same rules), which `validateSuites` refuses in HTTP mode.
 - **A suite only hides tools; it is not a security gate.** Anyone can add `?suites=` to the URL.
   A tool in a suite takes the same gate it would take without one (`canRead`, `isStaff`,
   `isStaffClaim`, the people-data rule).
@@ -748,6 +749,8 @@ The server supports configuration via environment variables with the `LFXMCP_` p
 | `-lens_api_audience`            | `LFXMCP_LENS_API_AUDIENCE`            | —              | Auth0 resource server audience for the LFX Lens API               |
 | `-insights_api_url`             | `LFXMCP_INSIGHTS_API_URL`             | —              | Base URL of the LFX Insights API, without the version path (the MCP calls `/v1-alpha`) |
 | `-insights_api_audience`        | `LFXMCP_INSIGHTS_API_AUDIENCE`        | —              | Auth0 audience for the LFX Insights API; signed-in users' MCP tokens are exchanged for it (HTTP mode only, never for M2M or API-key callers) |
+| `-suites`                       | `LFXMCP_SUITES`                       | —              | Tool suites a stdio server lists (comma-separated, `tools.ParseSuites` rules); refused in HTTP mode, where each request selects its own |
+| `-insights_token`               | `LFXMCP_INSIGHTS_TOKEN`               | —              | Insights personal access token (`lfi_...`), sent as-is to the Insights API instead of the token exchange (stdio mode only, for local development; see README's "Local (stdio) mode") |
 | `-nats_url`                     | `LFXMCP_NATS_URL`                     | —              | Platform message bus (NATS) URL, for the LF account tools         |
 
 ## MCP Client OAuth Registration (CIMD, not DCR)

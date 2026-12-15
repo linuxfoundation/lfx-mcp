@@ -156,3 +156,68 @@ func TestNewServer_InsightsToolsNeedTheirSuite(t *testing.T) {
 		}
 	}
 }
+
+// TestNewServer_InsightsToolsListedForStdioWithLocalToken pins the
+// insights_token exception: a stdio server lists the tools only with the
+// developer's own token and the insights-tools suite in its suites setting,
+// and no HTTP caller ever gets them through that token.
+func TestNewServer_InsightsToolsListedForStdioWithLocalToken(t *testing.T) {
+	cfg, err := newInsightsConfig(localInsightsConfig(newInsightsStubs(t)), nil)
+	if err != nil || cfg == nil {
+		t.Fatalf("newInsightsConfig = %v, %v", cfg, err)
+	}
+	tools.SetInsightsConfig(cfg)
+	t.Cleanup(func() { tools.SetInsightsConfig(nil) })
+
+	stdio := Config{Mode: "stdio", Tools: insightsTools, Suites: []string{tools.SuiteInsightsTools}}
+	listed := listedToolsForSuites(t, stdio, nil, stdioSuites(stdio))
+	for _, name := range insightsTools {
+		if !listed[name] {
+			t.Errorf("stdio with insights_token: %s not listed, got %v", name, listed)
+		}
+	}
+	noSuite := Config{Mode: "stdio", Tools: insightsTools}
+	if listed := listedToolsForSuites(t, noSuite, nil, stdioSuites(noSuite)); len(listed) != 0 {
+		t.Errorf("stdio with insights_token and no suites setting: want nothing listed, got %v", listed)
+	}
+
+	for _, tc := range insightsGateCases {
+		if tc.mode == "stdio" {
+			continue
+		}
+		listed := listedToolsForSuites(t, Config{Mode: tc.mode, Tools: insightsTools}, tc.token, insightsSuite)
+		for _, name := range insightsTools {
+			if listed[name] != tc.want {
+				t.Errorf("%s with a local token configured: %s listed = %v, want %v", tc.name, name, listed[name], tc.want)
+			}
+		}
+	}
+}
+
+func TestValidateSuites(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		cfg     Config
+		wantErr bool
+	}{
+		{"none, http", Config{Mode: "http"}, false},
+		{"none, stdio", Config{Mode: "stdio"}, false},
+		{"stdio", Config{Mode: "stdio", Suites: []string{tools.SuiteInsightsTools}}, false},
+		{"http", Config{Mode: "http", Suites: []string{tools.SuiteInsightsTools}}, true},
+	} {
+		if err := validateSuites(tc.cfg); (err != nil) != tc.wantErr {
+			t.Errorf("%s: validateSuites = %v, want error %v", tc.name, err, tc.wantErr)
+		}
+	}
+}
+
+func TestStdioSuites_FollowsTheRequestRules(t *testing.T) {
+	got := stdioSuites(Config{Suites: []string{" insights-tools ", "", "Not-A-Suite", "other"}})
+	want := map[string]bool{tools.SuiteInsightsTools: true, "other": true}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("stdioSuites = %v, want %v", got, want)
+	}
+	if got := stdioSuites(Config{}); got != nil {
+		t.Errorf("stdioSuites with no setting = %v, want nil", got)
+	}
+}

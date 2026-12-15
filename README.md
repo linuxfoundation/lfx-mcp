@@ -436,7 +436,7 @@ These tools are available only to Linux Foundation staff; they do not appear in 
 
 ### LFX Insights
 
-These tools are off by default: a deployment enables them by name in `LFXMCP_TOOLS`, and a connection lists them only when it selects the `insights-tools` [suite](#tool-suites-tools-on-trial) (`https://mcp.lfx.dev/mcp?suites=insights-tools`). They call the LFX Insights API as the signed-in user, so answers follow that user's Insights access; they do not appear for API-key or machine-account callers.
+These tools are listed only when the deployment sets `insights_api_url`/`LFXMCP_INSIGHTS_API_URL` and a connection selects the `insights-tools` [suite](#tool-suites-tools-on-trial) (`https://mcp.lfx.dev/mcp?suites=insights-tools`). They call the LFX Insights API as the signed-in user, so answers follow that user's Insights access; they do not appear for API-key or machine-account callers.
 
 | Tool                   | Description                                                                                          |
 |------------------------|------------------------------------------------------------------------------------------------------|

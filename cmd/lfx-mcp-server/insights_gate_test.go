@@ -61,10 +61,13 @@ func withInsightsConfigured(t *testing.T) {
 	t.Cleanup(func() { tools.SetInsightsConfig(nil) })
 }
 
-func TestInsightsToolsAreNeverDefault(t *testing.T) {
+// TestInsightsToolsAreDefault pins that a deployment on the default tools
+// list needs no tools setting for the Insights tools: the suite and the
+// Insights API configuration decide whether they are listed.
+func TestInsightsToolsAreDefault(t *testing.T) {
 	for _, name := range insightsTools {
-		if slices.Contains(defaultTools, name) {
-			t.Errorf("%s must never be in defaultTools", name)
+		if !slices.Contains(defaultTools, name) {
+			t.Errorf("%s is not in defaultTools", name)
 		}
 	}
 }
@@ -109,8 +112,15 @@ func TestNewServer_InsightsToolsAreEnabledByName(t *testing.T) {
 			t.Errorf("enabling only %s: listed %v, want %v", name, listed, want)
 		}
 	}
-	if listed := listedToolsForSuites(t, Config{Mode: "http", Tools: defaultTools}, signedInReader, insightsSuite); listed["query_lfx_insights"] || listed["explore_lfx_insights"] {
-		t.Errorf("default tools list an Insights tool: %v", listed)
+	withSuite := listedToolsForSuites(t, Config{Mode: "http", Tools: defaultTools}, signedInReader, insightsSuite)
+	withoutSuite := listedToolsForSuites(t, Config{Mode: "http", Tools: defaultTools}, signedInReader, nil)
+	for _, name := range insightsTools {
+		if !withSuite[name] {
+			t.Errorf("default tools with the suite: %s not listed", name)
+		}
+		if withoutSuite[name] {
+			t.Errorf("default tools without the suite: %s listed", name)
+		}
 	}
 }
 
@@ -119,7 +129,7 @@ func TestNewServer_InsightsToolsAreEnabledByName(t *testing.T) {
 // leaves every other tool's listing byte for byte as it was.
 func TestNewServer_InsightsToolsChangeNoOtherListing(t *testing.T) {
 	withInsightsConfigured(t)
-	all := slices.Concat(defaultTools, staffOnlyTools)
+	all := slices.DeleteFunc(slices.Concat(defaultTools, staffOnlyTools), func(name string) bool { return slices.Contains(insightsTools, name) })
 	for _, tc := range insightsGateCases {
 		with := listedToolJSONForSuites(t, Config{Mode: tc.mode, Tools: slices.Concat(all, insightsTools)}, tc.token, insightsSuite)
 		without := listedToolJSONForSuites(t, Config{Mode: tc.mode, Tools: all}, tc.token, insightsSuite)

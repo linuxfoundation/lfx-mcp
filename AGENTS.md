@@ -245,11 +245,11 @@ Adding a new write tool means registering it under `canRead` in `newServer()` (l
 
 **Signed-in-only tools.** A tool that acts upstream as the signed-in person is registered only when `canRead && tools.IsSignedInPersonCaller(callerToken)`. `IsSignedInPersonCaller` is false for a machine account, for a static API key, and for a nil token in every mode, stdio included.
 
-The LFX Insights tools (`query_lfx_insights`, `explore_lfx_insights`) are the signed-in-only tools today. They also need `tools.InsightsConfigured()` (an Insights API client exists) and are never in `defaultTools`, so a deployment enables them by name. They are in the `insights-tools` suite (see [Tool suites](#tool-suites)), so even then they are listed only for a request that selects it. They are the names in `insightsTools` (`cmd/lfx-mcp-server/insights_gate_test.go`), which `TestNewServer_InsightsToolsAreSignedInOnly` checks for every kind of caller. `explore_lfx_insights` serves its cached spec without asking upstream who the caller is, so this gate is the only thing between it and a caller with no person behind the token.
+The LFX Insights tools (`query_lfx_insights`, `explore_lfx_insights`) are the signed-in-only tools today. They also need `tools.InsightsConfigured()` (an Insights API client exists). They are in `defaultTools` and in the `insights-tools` suite (see [Tool suites](#tool-suites)), so they are listed only for a request that selects it; `TestToolSuites_InsightsToolsAreNeverListedWithoutTheirSuite` and `TestToolSuites_DescriptionBytes` run with the Insights API configured, so they check the real tools. They are the names in `insightsTools` (`cmd/lfx-mcp-server/insights_gate_test.go`), which `TestNewServer_InsightsToolsAreSignedInOnly` checks for every kind of caller. `explore_lfx_insights` serves its cached spec without asking upstream who the caller is, so this gate is the only thing between it and a caller with no person behind the token.
 
 There are two ways to switch the Insights tools off:
 
-1. Remove them from `LFXMCP_TOOLS`. This hides them from every caller on the next request.
+1. Leave them out of `LFXMCP_TOOLS` (a deployment on the default list sets an explicit one), or unset `insights_api_url`. Either hides them from every caller on the next request.
 2. Change the Insights Worker's `JWT_CLIENT_IDS` on the API side. The Insights team owns this switch.
 
 ### Tool suites

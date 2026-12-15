@@ -218,6 +218,10 @@ var defaultTools = []string{
 	// tools.IsStaffClaimCaller).
 	"get_lf_account",
 	"search_lf_accounts",
+	// LFX Insights: listed only for a request that selects the insights-tools
+	// suite (tools.ToolSuites), and only once insights_api_url is set.
+	"explore_lfx_insights",
+	"query_lfx_insights",
 }
 
 var logger *slog.Logger

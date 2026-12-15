@@ -455,6 +455,7 @@ func TestToolSuites_SelectedOverHTTP(t *testing.T) {
 // schemaDescriptionBudget in internal/tools). Callers who select no suite
 // pay nothing.
 func TestToolSuites_DescriptionBytes(t *testing.T) {
+	withInsightsConfigured(t)
 	suites := map[string]bool{}
 	for _, suite := range tools.ToolSuites {
 		suites[suite] = true
@@ -481,6 +482,9 @@ func TestToolSuites_DescriptionBytes(t *testing.T) {
 						t.Errorf("%s: description is %d bytes, over the 2048-byte budget", tool.name, tool.desc)
 					}
 				}
+				if count == 0 {
+					t.Errorf("%s, %s: %s adds no tools, so no description is checked", caller, cfgName, suite)
+				}
 				t.Logf("%s, %s: %d description bytes without suites; %s adds %d tools, %d bytes", caller, cfgName, base, suite, count, added)
 			}
 		}
@@ -495,6 +499,10 @@ func TestToolSuites_DescriptionBytes(t *testing.T) {
 func TestToolSuites_InsightsToolsAreNeverListedWithoutTheirSuite(t *testing.T) {
 	if !tools.IsKnownSuite(tools.SuiteInsightsTools) {
 		t.Skip("the insights-tools suite is retired")
+	}
+	withInsightsConfigured(t)
+	if listed := toolList(t, suiteConfigs()["default tools, http"], suiteCallers()["reader"], map[string]bool{tools.SuiteInsightsTools: true}); !slices.ContainsFunc(listed, func(tool listedTool) bool { return strings.Contains(tool.name, "insights") }) {
+		t.Fatal("no Insights tool is listed even with insights-tools, so this guard would pass vacuously")
 	}
 	for cfgName, cfg := range suiteConfigs() {
 		for callerName, token := range suiteCallers() {

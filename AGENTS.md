@@ -235,7 +235,7 @@ Registration and enforcement then diverge by tool class:
 - **Staff-only tools** (the LFX Lens-backed tools and their guidance) are gated on the `lf_staff` JWT claim in addition to `canRead`, and remain absent from `tools/list` for non-staff callers — the claim cannot be stepped up like a scope, so there is nothing to discover ahead of time.
 - **Signed-in-only tools** (the LFX Insights tools) are registered only for a signed-in person in addition to `canRead` (see **Signed-in-only tools** below).
 
-In stdio mode (no auth token), `callerToken` is `nil`, so `canRead`/`canManage`/`isStaff`/`isStaffClaim` are all `true` and every enabled tool is registered without restriction, except the signed-in-only tools, which are never registered without a signed-in person's token (there is no HTTP layer, so `requireManageScopeHTTP` never runs).
+In stdio mode (no auth token), `callerToken` is `nil`, so `canRead`/`canManage`/`isStaff`/`isStaffClaim` are all `true` and every enabled tool is registered without restriction, except the signed-in-only tools, which are registered without a signed-in person's token only in the stdio exception below (there is no HTTP layer, so `requireManageScopeHTTP` never runs).
 
 Adding a new write tool means registering it under `canRead` in `newServer()` (like a read tool) and adding its name to `tools.ManageScopeTools` in `internal/tools/scopes.go`, so the step-up middleware knows to gate it at call time.
 
@@ -243,7 +243,7 @@ Adding a new write tool means registering it under `canRead` in `newServer()` (l
 
 **Staff-claim-only tools.** A tool that returns data about any LF account is staff-claim-only: it is registered only when `canRead && isStaffClaim`. `isStaffClaim` is `tools.IsStaffClaimCaller(callerToken, cfg.Mode == "stdio")`: true for a signed-in person whose token carries the `lf_staff` claim, and for a nil token in stdio mode. Unlike `isStaff` it is false for a machine account, for a static API key, and for a nil token on an HTTP server (one with no `-mcp_api.auth_servers` configured). The LF account tools (`get_lf_account`, `search_lf_accounts`) are the tools of this class today; they are the names in `staffClaimOnlyTools` (`cmd/lfx-mcp-server/lf_account_gate_test.go`), which `TestNewServer_LFAccountToolsAreStaffClaimOnly` checks for every kind of caller. A new tool of that kind uses the same gate and is added to that list; `staffOnlyTools` keeps the Lens tools only.
 
-**Signed-in-only tools.** A tool that acts upstream as the signed-in person is registered only when `canRead && tools.IsSignedInPersonCaller(callerToken)`. `IsSignedInPersonCaller` is false for a machine account, for a static API key, and for a nil token in every mode, stdio included.
+**Signed-in-only tools.** A tool that acts upstream as the signed-in person is registered only when `canRead && tools.IsSignedInPersonCaller(callerToken)`. `IsSignedInPersonCaller` is false for a machine account, for a static API key, and for a nil token in every mode, stdio included. The one exception is stdio with a personal access token: when `insights_token`/`LFXMCP_INSIGHTS_TOKEN` is set, a stdio server (nil token) also registers the Insights tools (`tools.IsInsightsLocalCaller`, checked only when `cfg.Mode == "stdio"`), and they call the Insights API as that developer. The setting is refused in HTTP mode, so no HTTP caller ever passes this way, and the tools are still listed only when the stdio server's `suites` setting selects `insights-tools`.
 
 The LFX Insights tools (`query_lfx_insights`, `explore_lfx_insights`) are the signed-in-only tools today. They also need `tools.InsightsConfigured()` (an Insights API client exists). They are in `defaultTools` and in the `insights-tools` suite (see [Tool suites](#tool-suites)), so they are listed only for a request that selects it; `TestToolSuites_InsightsToolsAreNeverListedWithoutTheirSuite` and `TestToolSuites_DescriptionBytes` run with the Insights API configured, so they check the real tools. They are the names in `insightsTools` (`cmd/lfx-mcp-server/insights_gate_test.go`), which `TestNewServer_InsightsToolsAreSignedInOnly` checks for every kind of caller. `explore_lfx_insights` serves its cached spec without asking upstream who the caller is, so this gate is the only thing between it and a caller with no person behind the token.
 
@@ -268,8 +268,9 @@ tried by the people who install it before every caller sees it.
   `tools` setting is read, every enabled tool whose suite is not selected is dropped; the
   registration gates then run unchanged. So a tool is listed only when the deployment enables it,
   its suite is selected and its own gate passes, and a `tools/call` for it on a request that does
-  not select its suite gets the SDK's unknown-tool error. `newServer` (stdio, and most tests)
-  selects no suite.
+  not select its suite gets the SDK's unknown-tool error. `newServer` (most tests)
+  selects no suite; a stdio server selects the suites in its `suites` setting (`stdioSuites`,
+  read with the same rules), which `validateSuites` refuses in HTTP mode.
 - **A suite only hides tools; it is not a security gate.** Anyone can add `?suites=` to the URL.
   A tool in a suite takes the same gate it would take without one (`canRead`, `isStaff`,
   `isStaffClaim`, the people-data rule).
@@ -748,6 +749,8 @@ The server supports configuration via environment variables with the `LFXMCP_` p
 | `-lens_api_audience`            | `LFXMCP_LENS_API_AUDIENCE`            | —              | Auth0 resource server audience for the LFX Lens API               |
 | `-insights_api_url`             | `LFXMCP_INSIGHTS_API_URL`             | —              | Base URL of the LFX Insights API, without the version path (the MCP calls `/v1-alpha`) |
 | `-insights_api_audience`        | `LFXMCP_INSIGHTS_API_AUDIENCE`        | —              | Auth0 audience for the LFX Insights API; signed-in users' MCP tokens are exchanged for it (HTTP mode only, never for M2M or API-key callers) |
+| `-suites`                       | `LFXMCP_SUITES`                       | —              | Tool suites a stdio server lists (comma-separated, `tools.ParseSuites` rules); refused in HTTP mode, where each request selects its own |
+| `-insights_token`               | `LFXMCP_INSIGHTS_TOKEN`               | —              | Insights personal access token (`lfi_...`), sent as-is to the Insights API instead of the token exchange (stdio mode only, for local development; see README's "Local (stdio) mode") |
 | `-nats_url`                     | `LFXMCP_NATS_URL`                     | —              | Platform message bus (NATS) URL, for the LF account tools         |
 
 ## MCP Client OAuth Registration (CIMD, not DCR)

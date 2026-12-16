@@ -261,9 +261,27 @@ Notes:
 - The server reads the token's expiry without verifying its signature — no authorization decision is ever made from this unverified peek; the LFX API itself independently verifies and authorizes every call — and refuses to start if it has already expired. Otherwise, the server automatically stops when the token expires; run it under a supervisor loop that re-invokes `lfx auth token` and restarts the server so the token stays fresh.
 - The server also warns (without refusing to start) if the token's `aud` claim doesn't appear to match `-lfx_api_url`/`LFXMCP_LFX_API_URL`, since a mismatched audience would otherwise only surface as a confusing 401 on the first LFX API call.
 - Because there is no MCP-level OAuth in stdio mode, all tools enabled via `-tools`/`LFXMCP_TOOLS` are registered without the read/manage scope gating that applies to HTTP mode.
-- The [LFX Insights](#lfx-insights) tools are the exception: they act only as a signed-in user, so stdio mode never lists them.
+- The [LFX Insights](#lfx-insights) tools are the exception: they act only as a signed-in user, so stdio mode lists them only with a personal access token (`insights_token`, local development only; see below).
 - The `user_info` tool also accepts `-lfx_token`/`LFXMCP_LFX_TOKEN` as its `/userinfo` bearer in stdio mode (the LF identity provider issues it with `openid profile email` scope, which `/userinfo` accepts regardless of the token's LFX API audience).
 - The LF account tools need `-nats_url`/`LFXMCP_NATS_URL`, the address of the LFX platform message bus, which is reachable only from inside the platform. Without it the server starts and those two tools answer that the lookup is not configured.
+
+#### LFX Insights tools with a personal access token (local development only)
+
+In HTTP mode the Insights tools exchange the signed-in user's MCP token for an Insights token. Stdio mode has no signed-in user, and dev and staging have no Insights API, so for local development the server can send your own Insights personal access token (`lfi_...`, from LFX Developer Settings) to the prod Insights API instead:
+
+```bash
+LFXMCP_INSIGHTS_TOKEN="lfi_..." \
+  LFXMCP_INSIGHTS_API_URL="https://api.insights.linuxfoundation.org" \
+  LFXMCP_TOOLS="query_lfx_insights,explore_lfx_insights" \
+  LFXMCP_SUITES="insights-tools" \
+  ./bin/lfx-mcp-server -mode=stdio
+```
+
+- `suites`/`LFXMCP_SUITES` selects the [tool suites](#tool-suites-tools-on-trial) a stdio server lists, since stdio has no URL or header to select them with; the Insights tools are in `insights-tools`. The server refuses to start with it in HTTP mode, where each connection selects its own.
+- `insights_token`/`LFXMCP_INSIGHTS_TOKEN` is for local development only. The server refuses to start with it in HTTP mode, or without `insights_api_url`, and logs a warning when it starts with it in stdio mode.
+- The token is sent as-is as the bearer on every Insights API call; the Insights gateway exchanges it and applies your own tier and rate limit. The MCP's own Auth0 token exchange is not exercised.
+- The token is never logged, and `-debug_traffic` redacts the `Authorization` header.
+- Every call runs as you, so only use it with clients and prompts you'd trust with your own Insights access.
 
 ### Tool suites (tools on trial)
 
@@ -293,6 +311,7 @@ https://mcp.lfx.dev/mcp?suites=insights-tools
   claude mcp add --transport http lfx https://mcp.lfx.dev/mcp --header "X-LFX-MCP-Suites: insights-tools"
   ```
 
+- **Local (stdio) mode:** set `-suites`/`LFXMCP_SUITES` to the same comma-separated names.
 - **Clients that can't change the URL:** send the `X-LFX-MCP-Suites` header, with the same
   comma-separated names.
 - **LF enterprise Claude organization:** the provisioned **LFX** connector uses the plain URL.
@@ -437,7 +456,7 @@ These tools are available only to Linux Foundation staff; they do not appear in 
 
 ### LFX Insights
 
-These tools are listed only when the deployment sets `insights_api_url`/`LFXMCP_INSIGHTS_API_URL` and a connection selects the `insights-tools` [suite](#tool-suites-tools-on-trial) (`https://mcp.lfx.dev/mcp?suites=insights-tools`). They call the LFX Insights API as the signed-in user, so answers follow that user's Insights access; they do not appear for API-key or machine-account callers. They are not listed in stdio mode either, which has no signed-in user.
+These tools are listed only when the deployment sets `insights_api_url`/`LFXMCP_INSIGHTS_API_URL` and a connection selects the `insights-tools` [suite](#tool-suites-tools-on-trial) (`https://mcp.lfx.dev/mcp?suites=insights-tools`). They call the LFX Insights API as the signed-in user, so answers follow that user's Insights access; they do not appear for API-key or machine-account callers. Stdio mode has no signed-in user, so it lists them only with a personal access token (`insights_token`, local development only; see [LFX Insights tools with a personal access token](#lfx-insights-tools-with-a-personal-access-token-local-development-only)).
 
 | Tool                   | Description                                                                                          |
 |------------------------|------------------------------------------------------------------------------------------------------|

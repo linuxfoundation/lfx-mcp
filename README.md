@@ -268,7 +268,7 @@ Notes:
 
 #### LFX Insights tools with a personal access token (local development only)
 
-In HTTP mode the Insights tools exchange the signed-in user's MCP token for an Insights token. Stdio mode has no signed-in user, and dev and staging have no Insights API, so for local development the server can send your own Insights personal access token (`lfi_...`, from LFX Developer Settings) to the prod Insights API instead:
+In HTTP mode the Insights tools exchange the signed-in user's MCP token for an Insights token. Stdio mode has no signed-in user, and dev and staging have no Insights API, so for local development the server can send your own Insights personal access token (`lfi_...`) to the prod Insights API instead. Create the token in [LFX Self-Serve Developer Settings](https://app.lfx.dev/settings) for the **Insights** audience; only a key contact of an organization with an active LFX membership can create one ([Insights authentication](https://insights.linuxfoundation.org/docs/api/authentication)).
 
 ```bash
 LFXMCP_INSIGHTS_TOKEN="lfi_..." \
@@ -466,7 +466,7 @@ These tools are listed only when the deployment sets `insights_api_url`/`LFXMCP_
 | `explore_lfx_insights` | List the Insights API endpoints, their parameters and metric definitions                             |
 | `query_lfx_insights`   | Read project and collection health metrics from the Insights API, for explicit dates                 |
 
-When `query_lfx_insights` is called with a project slug Insights does not know, it returns the close project slugs Insights suggests, with their names. It never retries on its own: the caller picks a slug and calls again.
+Projects and collections are named by their Insights slug, as in `/projects/kubernetes`; there is no lookup by project name or LFX project ID. When `query_lfx_insights` is called with a project slug Insights does not know, it returns the close project slugs Insights suggests, with their names. It never retries on its own: the caller picks a slug and calls again.
 
 - **Deployment:** an HTTP server also needs `insights_api_audience`/`LFXMCP_INSIGHTS_API_AUDIENCE`, the audience it exchanges the user's token for; without it the tools are not listed.
 - **Periods** are whole UTC days: `start_date` is inclusive and `end_date` exclusive (the day after the last day counted). Without them the period is the 12 months before today; today is left out because its data is still arriving.

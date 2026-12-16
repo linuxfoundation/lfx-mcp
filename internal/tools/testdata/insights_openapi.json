@@ -1,0 +1,649 @@
+{
+  "openapi": "3.0.3",
+  "info": {
+    "title": "LFX Insights API",
+    "version": "1.0.0-alpha",
+    "description": "LFX Insights public API."
+  },
+  "paths": {
+    "/v1-alpha/projects": {
+      "get": {
+        "summary": "List projects",
+        "description": "Returns the projects in Insights, one page at a time, with the fields `GET /v1-alpha/projects/{slug}` returns. `sourceId` is the identifier of each project in LFX. `search` keeps the projects whose name contains it, ignoring case. `sourceId` keeps the project with that LFX identifier, so a caller holding an LFX project can find it in Insights; the page is empty when no project has it. Projects are sorted by `name`, and those with the same name by an internal ID, so they keep their order from one page to the next. Pages follow position, as the Pagination guide describes, and a cursor keeps its position when `pageSize` changes.",
+        "parameters": [
+          {
+            "schema": {
+              "maxLength": 200,
+              "type": "string"
+            },
+            "in": "query",
+            "name": "search",
+            "required": false,
+            "description": "Case-insensitive text to find in the project name, matched literally. Empty means no filter."
+          },
+          {
+            "schema": {
+              "minLength": 1,
+              "maxLength": 100,
+              "type": "string"
+            },
+            "in": "query",
+            "name": "sourceId",
+            "required": false,
+            "description": "LFX identifier of a project, the Salesforce project ID. Keeps only the project with this `sourceId`, matched exactly."
+          },
+          {
+            "schema": {
+              "type": "string"
+            },
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "description": "Opaque cursor for the next page: the `nextCursor` of the previous response, passed back unchanged. Omit it for the first page."
+          },
+          {
+            "schema": {
+              "minimum": 1,
+              "maximum": 200,
+              "default": 50,
+              "type": "integer"
+            },
+            "in": "query",
+            "name": "pageSize",
+            "required": false,
+            "description": "Maximum number of items in `data`, from 1 to 200."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response."
+          }
+        }
+      }
+    },
+    "/v1-alpha/projects/{slug}": {
+      "get": {
+        "summary": "Get a project",
+        "description": "Returns the project name, its repositories and its connected platforms, plus the About section of the Overview tab: description, logo, software value, tags, maturity and links. Use the repository URLs and platforms as the `repos` and `platform` values on the Development endpoints.",
+        "parameters": [
+          {
+            "schema": {
+              "minLength": 1,
+              "type": "string"
+            },
+            "in": "path",
+            "name": "slug",
+            "required": true
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response."
+          }
+        }
+      }
+    },
+    "/v1-alpha/projects/{slug}/contributors/active-contributors": {
+      "get": {
+        "summary": "Get active contributors",
+        "description": "Returns the number of active contributors in the period against the comparison period before it, the maintainer and reviewer counts in the period, and the active contributors per bucket. An active contributor is a person with at least one activity in the period of a kind the contribution flags select: code contributions unless `includeCodeContributions` is false, and collaborations when `includeCollaborations` is true. `repos` narrows every count to those repositories. The comparison period ends at `startDate`; its span is derived in calendar months and days, so its elapsed days can differ. Without dates the period runs from 2010-01-01 to today. The period runs from 00:00 UTC on `startDate` up to, and excluding, 00:00 UTC on `endDate`. An unknown project returns zero counts and an empty `data` list.",
+        "parameters": [
+          {
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "in": "query",
+            "name": "repos",
+            "required": false,
+            "description": "Repository URLs to filter by."
+          },
+          {
+            "schema": {
+              "format": "date",
+              "type": "string"
+            },
+            "in": "query",
+            "name": "startDate",
+            "required": false,
+            "description": "Start of the period, as a UTC calendar day (YYYY-MM-DD). Inclusive: the period starts at 00:00 UTC on this day. The earliest accepted day is 2000-01-01."
+          },
+          {
+            "schema": {
+              "format": "date",
+              "type": "string"
+            },
+            "in": "query",
+            "name": "endDate",
+            "required": false,
+            "description": "End of the period, as a UTC calendar day (YYYY-MM-DD). Exclusive: the period ends at 00:00 UTC on this day, so activity on this day is outside it, as in the Insights widgets. The latest accepted day is tomorrow in UTC, which takes in the data for today so far."
+          },
+          {
+            "schema": {
+              "type": "string",
+              "enum": [
+                "daily",
+                "weekly",
+                "monthly",
+                "quarterly",
+                "yearly"
+              ]
+            },
+            "in": "query",
+            "name": "granularity",
+            "required": true,
+            "description": "Width of each bucket in `data`. A `weekly` bucket runs from Sunday to Saturday, in UTC. A period that spans more than 1000 buckets at this width gets a 400, so `daily` covers at most about 2.7 years and needs dates, since the default period starts in 2010; use a shorter period or a coarser granularity."
+          },
+          {
+            "schema": {
+              "default": false,
+              "type": "boolean"
+            },
+            "in": "query",
+            "name": "includeCollaborations",
+            "required": false,
+            "description": "Count collaboration activity, such as reviews and comments, as contributions."
+          },
+          {
+            "schema": {
+              "default": true,
+              "type": "boolean"
+            },
+            "in": "query",
+            "name": "includeCodeContributions",
+            "required": false,
+            "description": "Count code contributions, such as commits, pull requests and patchsets."
+          },
+          {
+            "schema": {
+              "minLength": 1,
+              "type": "string"
+            },
+            "in": "path",
+            "name": "slug",
+            "required": true
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response."
+          }
+        }
+      }
+    },
+    "/v1-alpha/collections/{slug}/contributors/active-contributors": {
+      "get": {
+        "summary": "Get active contributors",
+        "description": "Returns the number of active contributors in the period against the comparison period before it, the maintainer and reviewer counts in the period, and the active contributors per bucket. An active contributor is a person with at least one activity in the period of a kind the contribution flags select: code contributions unless `includeCodeContributions` is false, and collaborations when `includeCollaborations` is true. The comparison period ends at `startDate`; its span is derived in calendar months and days, so its elapsed days can differ. Without dates the period runs from 2010-01-01 to today. The period runs from 00:00 UTC on `startDate` up to, and excluding, 00:00 UTC on `endDate`. An unknown or private collection returns 404.",
+        "parameters": [
+          {
+            "schema": {
+              "format": "date",
+              "type": "string"
+            },
+            "in": "query",
+            "name": "startDate",
+            "required": false,
+            "description": "Start of the period, as a UTC calendar day (YYYY-MM-DD). Inclusive: the period starts at 00:00 UTC on this day. The earliest accepted day is 2000-01-01."
+          },
+          {
+            "schema": {
+              "format": "date",
+              "type": "string"
+            },
+            "in": "query",
+            "name": "endDate",
+            "required": false,
+            "description": "End of the period, as a UTC calendar day (YYYY-MM-DD). Exclusive: the period ends at 00:00 UTC on this day, so activity on this day is outside it, as in the Insights widgets. The latest accepted day is tomorrow in UTC, which takes in the data for today so far."
+          },
+          {
+            "schema": {
+              "type": "string",
+              "enum": [
+                "daily",
+                "weekly",
+                "monthly",
+                "quarterly",
+                "yearly"
+              ]
+            },
+            "in": "query",
+            "name": "granularity",
+            "required": true,
+            "description": "Width of each bucket in `data`. A `weekly` bucket runs from Sunday to Saturday, in UTC. A period that spans more than 1000 buckets at this width gets a 400, so `daily` covers at most about 2.7 years and needs dates, since the default period starts in 2010; use a shorter period or a coarser granularity."
+          },
+          {
+            "schema": {
+              "default": false,
+              "type": "boolean"
+            },
+            "in": "query",
+            "name": "includeCollaborations",
+            "required": false,
+            "description": "Count collaboration activity, such as reviews and comments, as contributions."
+          },
+          {
+            "schema": {
+              "default": true,
+              "type": "boolean"
+            },
+            "in": "query",
+            "name": "includeCodeContributions",
+            "required": false,
+            "description": "Count code contributions, such as commits, pull requests and patchsets."
+          },
+          {
+            "schema": {
+              "minLength": 1,
+              "type": "string"
+            },
+            "in": "path",
+            "name": "slug",
+            "required": true
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response."
+          }
+        }
+      }
+    },
+    "/v1-alpha/projects/{slug}/contributors/contributor-leaderboard": {
+      "get": {
+        "summary": "Get the contributor leaderboard",
+        "description": "Returns the project's contributors ranked by their contributions in the period, most first, with each one's contribution count and share, one page at a time. Contributors with the same count are ordered by an internal contributor ID, so tied contributors keep their order from one page to the next. Pages follow rank position, as the Pagination guide describes: a contributor whose rank changes between your requests can be skipped or repeated. The period runs from 00:00 UTC on `startDate` up to, and excluding, 00:00 UTC on `endDate`; without dates it runs from 2010-01-01 to today. An unknown project returns an empty `data` list. Contributor identity fields are provisional in /v1-alpha.",
+        "parameters": [
+          {
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "in": "query",
+            "name": "repos",
+            "required": false,
+            "description": "Repository URLs to filter by."
+          },
+          {
+            "schema": {
+              "format": "date",
+              "type": "string"
+            },
+            "in": "query",
+            "name": "startDate",
+            "required": false,
+            "description": "Start of the period, as a UTC calendar day (YYYY-MM-DD). Inclusive: the period starts at 00:00 UTC on this day. The earliest accepted day is 2000-01-01."
+          },
+          {
+            "schema": {
+              "format": "date",
+              "type": "string"
+            },
+            "in": "query",
+            "name": "endDate",
+            "required": false,
+            "description": "End of the period, as a UTC calendar day (YYYY-MM-DD). Exclusive: the period ends at 00:00 UTC on this day, so activity on this day is outside it, as in the Insights widgets. The latest accepted day is tomorrow in UTC, which takes in the data for today so far."
+          },
+          {
+            "schema": {
+              "pattern": "^[\\w-]+$",
+              "maxLength": 100,
+              "not": {
+                "enum": [
+                  "all"
+                ]
+              },
+              "type": "string"
+            },
+            "in": "query",
+            "name": "platform",
+            "required": false,
+            "description": "Count only activity on this platform: one of the `platform`s that `GET /v1-alpha/projects/{slug}/activity-types` lists for the project. A platform with no data returns empty results. Omit it to count activity on every platform."
+          },
+          {
+            "schema": {
+              "pattern": "^[\\w-]+$",
+              "maxLength": 100,
+              "not": {
+                "enum": [
+                  "all"
+                ]
+              },
+              "type": "string"
+            },
+            "in": "query",
+            "name": "activityType",
+            "required": false,
+            "description": "Count only activity of this type: one of the `key`s that `GET /v1-alpha/projects/{slug}/activity-types` lists for the project. A type with no data returns empty results. Omit it to count every type."
+          },
+          {
+            "schema": {
+              "default": false,
+              "type": "boolean"
+            },
+            "in": "query",
+            "name": "includeCollaborations",
+            "required": false,
+            "description": "Count collaboration activity, such as reviews and comments, as contributions."
+          },
+          {
+            "schema": {
+              "default": true,
+              "type": "boolean"
+            },
+            "in": "query",
+            "name": "includeCodeContributions",
+            "required": false,
+            "description": "Count code contributions, such as commits, pull requests and patchsets."
+          },
+          {
+            "schema": {
+              "type": "string"
+            },
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "description": "Opaque cursor for the next page: the `nextCursor` of the previous response, passed back unchanged. Omit it for the first page."
+          },
+          {
+            "schema": {
+              "minimum": 1,
+              "maximum": 200,
+              "default": 50,
+              "type": "integer"
+            },
+            "in": "query",
+            "name": "pageSize",
+            "required": false,
+            "description": "Maximum number of items in `data`, from 1 to 200."
+          },
+          {
+            "schema": {
+              "minLength": 1,
+              "type": "string"
+            },
+            "in": "path",
+            "name": "slug",
+            "required": true
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response."
+          }
+        }
+      }
+    },
+    "/v1-alpha/projects/{slug}/security/vulnerabilities/summary": {
+      "get": {
+        "summary": "Get the vulnerability summary",
+        "description": "Returns the headline vulnerability numbers of the project repositories. Archived repositories are left out. An unknown project returns zeros, with `daysSinceLastVuln` and `avgCvssScore` `null`.",
+        "parameters": [
+          {
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "in": "query",
+            "name": "repos",
+            "required": false,
+            "description": "Repository URLs to filter by. Each must match a repository URL exactly, as the project lists it."
+          },
+          {
+            "schema": {
+              "minLength": 1,
+              "type": "string"
+            },
+            "in": "path",
+            "name": "slug",
+            "required": true
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response."
+          }
+        }
+      }
+    },
+    "/v1-alpha/projects/{slug}/security/vulnerabilities": {
+      "get": {
+        "summary": "List vulnerabilities",
+        "description": "Returns the known vulnerabilities in the package dependencies of the project repositories, one entry per advisory and package, one page at a time. Entries are sorted by `publishedAt`, newest first unless `order` is `asc`, then by `vulnerabilityId`, then by `packageName`. Archived repositories are left out. `RESOLVED` vulnerabilities are included unless `status` filters them out. Pages follow position, as the Pagination guide describes, and a cursor keeps its position when `pageSize` changes. An unknown project returns an empty `data` list.",
+        "parameters": [
+          {
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "in": "query",
+            "name": "repos",
+            "required": false,
+            "description": "Repository URLs to filter by. Each must match a repository URL exactly, as the project lists it."
+          },
+          {
+            "schema": {
+              "type": "string",
+              "enum": [
+                "CRITICAL",
+                "HIGH",
+                "MEDIUM",
+                "LOW",
+                "UNKNOWN"
+              ]
+            },
+            "in": "query",
+            "name": "severity",
+            "required": false,
+            "description": "Severity of the vulnerability. `UNKNOWN` when the advisory gives no score."
+          },
+          {
+            "schema": {
+              "type": "string",
+              "enum": [
+                "OPEN",
+                "FIX_AVAILABLE",
+                "RESOLVED"
+              ]
+            },
+            "in": "query",
+            "name": "status",
+            "required": false,
+            "description": "`OPEN` has no fixed version, `FIX_AVAILABLE` has a fixed version the project has not adopted, and `RESOLVED` is fixed in the project."
+          },
+          {
+            "schema": {
+              "type": "string"
+            },
+            "in": "query",
+            "name": "ecosystem",
+            "required": false,
+            "description": "Package ecosystem to filter by, such as `npm` or `Go`, as `ecosystem` returns it."
+          },
+          {
+            "schema": {
+              "type": "string",
+              "enum": [
+                "desc",
+                "asc"
+              ],
+              "default": "desc"
+            },
+            "in": "query",
+            "name": "order",
+            "required": false,
+            "description": "Sort by `publishedAt`: `desc` for newest first, `asc` for oldest first."
+          },
+          {
+            "schema": {
+              "type": "string"
+            },
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "description": "Opaque cursor for the next page: the `nextCursor` of the previous response, passed back unchanged. Omit it for the first page."
+          },
+          {
+            "schema": {
+              "minimum": 1,
+              "maximum": 200,
+              "default": 50,
+              "type": "integer"
+            },
+            "in": "query",
+            "name": "pageSize",
+            "required": false,
+            "description": "Maximum number of items in `data`, from 1 to 200."
+          },
+          {
+            "schema": {
+              "minLength": 1,
+              "type": "string"
+            },
+            "in": "path",
+            "name": "slug",
+            "required": true
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response."
+          }
+        }
+      }
+    },
+    "/v1-alpha/leaderboards/{type}": {
+      "get": {
+        "summary": "List the entries of one leaderboard",
+        "description": "Returns one leaderboard with its description, metric and unit, and its entries by rank, one page at a time. `search` matches part of the entry name, ignoring case, and `collectionSlug` keeps the entries of one collection. Both filters keep the global ranks, so a filtered page can start at any rank, and `totalCount` stays the size of the whole leaderboard. Pages follow position, as the Pagination guide describes, and a cursor keeps its position when `pageSize` changes.",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string"
+            },
+            "in": "query",
+            "name": "search",
+            "required": false,
+            "description": "Keeps entries whose `name` contains this text, ignoring case. Ranks stay those of the whole leaderboard."
+          },
+          {
+            "schema": {
+              "type": "string"
+            },
+            "in": "query",
+            "name": "collectionSlug",
+            "required": false,
+            "description": "Keeps entries that belong to the collection with this slug. Ranks stay those of the whole leaderboard. An unknown or private collection returns 404."
+          },
+          {
+            "schema": {
+              "type": "string"
+            },
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "description": "Opaque cursor for the next page: the `nextCursor` of the previous response, passed back unchanged. Omit it for the first page."
+          },
+          {
+            "schema": {
+              "minimum": 1,
+              "maximum": 200,
+              "default": 50,
+              "type": "integer"
+            },
+            "in": "query",
+            "name": "pageSize",
+            "required": false,
+            "description": "Maximum number of items in `data`, from 1 to 200."
+          },
+          {
+            "schema": {
+              "type": "string",
+              "enum": [
+                "contributors",
+                "organizations",
+                "active-contributors",
+                "active-organizations",
+                "commit-activity",
+                "stars",
+                "forks",
+                "package-downloads",
+                "codebase-size",
+                "fastest-responders",
+                "fastest-mergers",
+                "focused-teams",
+                "resolution-rate",
+                "small-teams-massive-output"
+              ]
+            },
+            "in": "path",
+            "name": "type",
+            "required": true,
+            "description": "Leaderboard the entry ranks on."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response."
+          }
+        }
+      }
+    },
+    "/v1-alpha/leaderboards": {
+      "get": {
+        "summary": "List the leaderboards with their top entries",
+        "description": "Returns every leaderboard type with its description, metric and unit, and its entries ranked up to `top` (`top` at most 20). Tied ranks can return more than `top` entries. Each type reads its own latest daily snapshot, so two types can be a day apart.",
+        "parameters": [
+          {
+            "schema": {
+              "minimum": 1,
+              "maximum": 20,
+              "default": 5,
+              "type": "integer"
+            },
+            "in": "query",
+            "name": "top",
+            "required": false,
+            "description": "Entries to return per leaderboard, from 1 to 20. Tied ranks can return more."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response."
+          }
+        }
+      }
+    },
+    "/v1-alpha/organizations/{slug}/metrics": {
+      "get": {
+        "summary": "Get organization metrics",
+        "description": "Returns the figures in the organization page's KPI row: active contributors with their change against the previous period, maintainer roles held and projects contributed to, all over the last 730 days. The figures are recomputed once a day. An organization without code contributions or maintainer roles in the windows gets zeros. An unknown organization, or one whose affiliations are blocked, returns 404.",
+        "parameters": [
+          {
+            "schema": {
+              "minLength": 1,
+              "type": "string"
+            },
+            "in": "path",
+            "name": "slug",
+            "required": true,
+            "description": "The organization's slug, as in its organization page URL `https://insights.linuxfoundation.org/company/{slug}` and in the `slug` the organization leaderboards return. An earlier slug of the organization, from before a rename or a merge, gets a `308` redirect to the same endpoint with the current slug."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response."
+          }
+        }
+      }
+    }
+  }
+}

@@ -51,8 +51,11 @@ type insightsRoute struct {
 	literals    int
 	summary     string
 	description string
+	tag         string
 	pathParams  map[string]insightsParam
 	queryParams []insightsParam
+	// response is the application/json schema of the 200 response, or nil.
+	response *insightsSchema
 }
 
 type insightsSegment struct {
@@ -69,16 +72,21 @@ type insightsParam struct {
 }
 
 type insightsSchema struct {
-	Type      string          `json:"type"`
-	Format    string          `json:"format"`
-	Enum      []any           `json:"enum"`
-	Pattern   string          `json:"pattern"`
-	MinLength *int            `json:"minLength"`
-	MaxLength *int            `json:"maxLength"`
-	Minimum   *float64        `json:"minimum"`
-	Maximum   *float64        `json:"maximum"`
-	Items     *insightsSchema `json:"items"`
-	Not       *insightsSchema `json:"not"`
+	Type        string                     `json:"type"`
+	Format      string                     `json:"format"`
+	Description string                     `json:"description"`
+	Enum        []any                      `json:"enum"`
+	Default     any                        `json:"default"`
+	Nullable    bool                       `json:"nullable"`
+	Pattern     string                     `json:"pattern"`
+	MinLength   *int                       `json:"minLength"`
+	MaxLength   *int                       `json:"maxLength"`
+	Minimum     *float64                   `json:"minimum"`
+	Maximum     *float64                   `json:"maximum"`
+	Items       *insightsSchema            `json:"items"`
+	Not         *insightsSchema            `json:"not"`
+	Properties  map[string]*insightsSchema `json:"properties"`
+	Required    []string                   `json:"required"`
 
 	pattern *regexp.Regexp
 }
@@ -86,7 +94,13 @@ type insightsSchema struct {
 type insightsOperation struct {
 	Summary     string          `json:"summary"`
 	Description string          `json:"description"`
+	Tags        []string        `json:"tags"`
 	Parameters  []insightsParam `json:"parameters"`
+	Responses   map[string]struct {
+		Content map[string]struct {
+			Schema *insightsSchema `json:"schema"`
+		} `json:"content"`
+	} `json:"responses"`
 }
 
 type insightsSpecCache struct {
@@ -193,6 +207,12 @@ func newInsightsRoute(template string, op insightsOperation, shared []insightsPa
 		summary:     op.Summary,
 		description: op.Description,
 		pathParams:  map[string]insightsParam{},
+	}
+	if len(op.Tags) > 0 {
+		route.tag = op.Tags[0]
+	}
+	if ok, found := op.Responses["200"]; found {
+		route.response = ok.Content["application/json"].Schema
 	}
 
 	params := map[string]insightsParam{}

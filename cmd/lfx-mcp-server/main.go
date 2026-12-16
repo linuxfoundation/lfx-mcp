@@ -218,6 +218,10 @@ var defaultTools = []string{
 	// tools.IsStaffClaimCaller).
 	"get_lf_account",
 	"search_lf_accounts",
+	// LFX Insights: listed only for a request that selects the insights-tools
+	// suite (tools.ToolSuites), and only once insights_api_url is set.
+	"explore_lfx_insights",
+	"query_lfx_insights",
 }
 
 var logger *slog.Logger
@@ -1226,6 +1230,18 @@ func newServerWithSuites(cfg Config, serviceName string, callerToken *auth.Token
 	}
 	if enabledTools["search_lf_accounts"] && canRead && isStaffClaim {
 		tools.RegisterSearchLFAccounts(server)
+	}
+
+	// explore_lfx_insights serves its cached spec without asking upstream who
+	// the caller is, so this gate is what keeps both Insights tools from
+	// callers with no signed-in person behind the token.
+	if canRead && tools.IsSignedInPersonCaller(callerToken) && tools.InsightsConfigured() {
+		if enabledTools["query_lfx_insights"] {
+			tools.RegisterQueryLFXInsights(server)
+		}
+		if enabledTools["explore_lfx_insights"] {
+			tools.RegisterExploreLFXInsights(server)
+		}
 	}
 
 	return server

@@ -261,6 +261,7 @@ Notes:
 - The server reads the token's expiry without verifying its signature — no authorization decision is ever made from this unverified peek; the LFX API itself independently verifies and authorizes every call — and refuses to start if it has already expired. Otherwise, the server automatically stops when the token expires; run it under a supervisor loop that re-invokes `lfx auth token` and restarts the server so the token stays fresh.
 - The server also warns (without refusing to start) if the token's `aud` claim doesn't appear to match `-lfx_api_url`/`LFXMCP_LFX_API_URL`, since a mismatched audience would otherwise only surface as a confusing 401 on the first LFX API call.
 - Because there is no MCP-level OAuth in stdio mode, all tools enabled via `-tools`/`LFXMCP_TOOLS` are registered without the read/manage scope gating that applies to HTTP mode.
+- The [LFX Insights](#lfx-insights) tools are the exception: they act only as a signed-in user, so stdio mode never lists them.
 - The `user_info` tool also accepts `-lfx_token`/`LFXMCP_LFX_TOKEN` as its `/userinfo` bearer in stdio mode (the LF identity provider issues it with `openid profile email` scope, which `/userinfo` accepts regardless of the token's LFX API audience).
 - The LF account tools need `-nats_url`/`LFXMCP_NATS_URL`, the address of the LFX platform message bus, which is reachable only from inside the platform. Without it the server starts and those two tools answer that the lookup is not configured.
 
@@ -272,7 +273,7 @@ tool is listed whether or not you name a suite, so naming one only adds tools.
 
 | Suite | Tools |
 |---|---|
-| `insights-tools` | The LFX Insights tools, while they are tried. They are listed once they are released; until then the suite adds no tools |
+| `insights-tools` | The [LFX Insights](#lfx-insights) tools (`explore_lfx_insights`, `query_lfx_insights`), while they are tried |
 
 Name a suite by adding `suites` to the server URL, several separated by commas:
 
@@ -433,6 +434,15 @@ These tools are available only to Linux Foundation staff; they do not appear in 
 | `get_social_listening_analytics` | Run social listening analytics: mention counts, sentiment trends and top-N leaderboards by project, platform, author, keyword or AI tag |
 | `read_lfx_semantic_layer_guidance` | Read the agent guidance for the semantic layer and lens tools (routing, query syntax, scoping, recipes) |
 | `read_lfx_standard_metrics_guidance` | Read the agent guidance for the standard metrics (inventory, scoping, how to read results) |
+
+### LFX Insights
+
+These tools are listed only when the deployment sets `insights_api_url`/`LFXMCP_INSIGHTS_API_URL` and a connection selects the `insights-tools` [suite](#tool-suites-tools-on-trial) (`https://mcp.lfx.dev/mcp?suites=insights-tools`). They call the LFX Insights API as the signed-in user, so answers follow that user's Insights access; they do not appear for API-key or machine-account callers. They are not listed in stdio mode either, which has no signed-in user.
+
+| Tool                   | Description                                                                                          |
+|------------------------|------------------------------------------------------------------------------------------------------|
+| `explore_lfx_insights` | List the Insights API endpoints, their parameters and metric definitions                             |
+| `query_lfx_insights`   | Read project and collection health metrics from the Insights API, for explicit dates                 |
 
 ### B2B Organizations
 

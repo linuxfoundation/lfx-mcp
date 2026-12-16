@@ -233,9 +233,7 @@ func insightsAcceptedParams(route *insightsRoute) string {
 // and an open end, which no answer should depend on silently
 // (lfx-cdp-insights-ops#1188).
 func insightsQueryWindow(route *insightsRoute, endpoint, start, end string) (*insightsWindow, string) {
-	_, hasStart := route.queryParam(insightsStartParam)
-	_, hasEnd := route.queryParam(insightsEndParam)
-	if !hasStart || !hasEnd {
+	if !hasInsightsPeriod(route) {
 		if start != "" || end != "" {
 			return nil, fmt.Sprintf("%s takes no period; drop start_date and end_date.", endpoint)
 		}
@@ -280,6 +278,12 @@ func insightsQueryWindow(route *insightsRoute, endpoint, start, end string) (*in
 		EndDate:          endDay.Format(insightsDateLayout),
 		EndDateExclusive: true,
 	}, ""
+}
+
+func hasInsightsPeriod(route *insightsRoute) bool {
+	_, hasStart := route.queryParam(insightsStartParam)
+	_, hasEnd := route.queryParam(insightsEndParam)
+	return hasStart && hasEnd
 }
 
 func insightsParseDay(s string) (time.Time, bool) {

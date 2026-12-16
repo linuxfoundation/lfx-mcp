@@ -31,6 +31,13 @@ type InsightsConfig struct {
 
 var insightsConfig *InsightsConfig
 
+// InsightsConfigured reports whether the Insights tools have an API client to
+// call. newServer registers them only then, so a server without the Insights
+// API lists no tool that could only answer "not configured".
+func InsightsConfigured() bool {
+	return insightsConfig != nil && insightsConfig.Client != nil
+}
+
 // SetInsightsConfig sets the configuration for the LFX Insights tools.
 func SetInsightsConfig(cfg *InsightsConfig) {
 	if cfg != nil && cfg.specs == nil {

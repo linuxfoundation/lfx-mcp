@@ -52,8 +52,19 @@ func everyRegisteredToolName(t *testing.T) []string {
 	return names
 }
 
+// everySuite selects every tool suite, so that a tool in a suite is listed
+// like any other.
+func everySuite() map[string]bool {
+	suites := map[string]bool{}
+	for _, suite := range tools.ToolSuites {
+		suites[suite] = true
+	}
+	return suites
+}
+
 // listAllToolsForStaff returns the full tools/list a staff caller holding
-// both scopes sees from a server with the given tools enabled.
+// both scopes sees from a server with the given tools enabled and every
+// suite selected.
 func listAllToolsForStaff(t *testing.T, cfg Config) []*mcp.Tool {
 	t.Helper()
 	if logger == nil {
@@ -63,7 +74,7 @@ func listAllToolsForStaff(t *testing.T, cfg Config) []*mcp.Tool {
 		Scopes: []string{tools.ScopeRead, tools.ScopeManage},
 		Extra:  map[string]any{tools.ClaimLFStaff: true},
 	}
-	server := newServer(cfg, "test", staff)
+	server := newServerWithSuites(cfg, "test", staff, everySuite())
 
 	ctx := context.Background()
 	clientTransport, serverTransport := mcp.NewInMemoryTransports()
@@ -89,11 +100,13 @@ func listAllToolsForStaff(t *testing.T, cfg Config) []*mcp.Tool {
 // TestNewServer_NoHostCredentialsInToolsList pins that no tool, as a client sees it in
 // tools/list, advertises meeting host keys or host credentials: not in its
 // name, title, description, input schema or output schema. It runs with every
-// tool enabled for a staff caller, so every registration branch is covered,
+// tool enabled for a staff caller, on a server with the Insights API
+// configured, so every registration branch is covered,
 // in both committee and group terminology. A tool that starts offering host
 // credentials needs a deliberate gating change in newServer and a reviewed
 // update to this test.
 func TestNewServer_NoHostCredentialsInToolsList(t *testing.T) {
+	withInsightsConfigured(t)
 	names := everyRegisteredToolName(t)
 	for _, asGroups := range []bool{false, true} {
 		listed := listAllToolsForStaff(t, Config{Tools: names, CommitteesAsGroups: asGroups})

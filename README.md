@@ -463,6 +463,8 @@ These tools are listed only when the deployment sets `insights_api_url`/`LFXMCP_
 | `explore_lfx_insights` | List the Insights API endpoints, their parameters and metric definitions                             |
 | `query_lfx_insights`   | Read project and collection health metrics from the Insights API, for explicit dates                 |
 
+Which source answers which question follows [ADR-0028](https://github.com/linuxfoundation/insights/blob/main/api/docs/arch/adr/0028-insights-data-in-the-lfx-mcp.md). For LF staff, the warehouse tools (standard metrics, semantic layer, `query_lfx_lens`) answer staff and internal questions first: memberships, foundations, Salesforce accounts, events, training. The Insights tools answer collections and Insights metrics such as the health score, and anything the warehouse tools cannot. For everyone else the Insights tools are the only source. Answers say which concept they used: a collection is not a foundation, and an organization in Insights is a CDP organization, not a Salesforce account. Staff read this routing at the top of the guidance tools whenever `query_lfx_insights` is listed in the same connection; without it, the guidance is unchanged.
+
 When `query_lfx_insights` is called with a project slug Insights does not know, it returns the close project slugs Insights suggests, with their names. It never retries on its own: the caller picks a slug and calls again.
 
 ### B2B Organizations

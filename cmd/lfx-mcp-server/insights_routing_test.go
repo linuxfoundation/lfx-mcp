@@ -103,3 +103,39 @@ func TestNewServer_GuidanceRoutesToInsightsOnlyWhenListed(t *testing.T) {
 		})
 	}
 }
+
+// TestNewServer_GuidanceRoutesToInsightsInStdioWithLocalToken covers the
+// local development path: a stdio server with the developer's own
+// insights_token routes to Insights only when its suites setting selects
+// insights-tools, the same rule as an HTTP request.
+func TestNewServer_GuidanceRoutesToInsightsInStdioWithLocalToken(t *testing.T) {
+	cfg, err := newInsightsConfig(localInsightsConfig(newInsightsStubs(t)), nil)
+	if err != nil || cfg == nil {
+		t.Fatalf("newInsightsConfig = %v, %v", cfg, err)
+	}
+	tools.SetInsightsConfig(cfg)
+	t.Cleanup(func() { tools.SetInsightsConfig(nil) })
+
+	enabled := append(append([]string{}, guidanceTools...), insightsTools...)
+	for _, tc := range []struct {
+		name        string
+		suites      []string
+		wantRouting bool
+	}{
+		{"suites setting selects insights-tools", []string{tools.SuiteInsightsTools}, true},
+		{"no suites setting", nil, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			stdio := Config{Mode: "stdio", Tools: enabled, Suites: tc.suites}
+			texts := guidanceTexts(t, stdio, nil, stdioSuites(stdio))
+			if len(texts) != len(guidanceTools) {
+				t.Fatalf("listed guidance tools %v, want %v", texts, guidanceTools)
+			}
+			for name, text := range texts {
+				if routed := strings.Contains(text, "query_lfx_insights"); routed != tc.wantRouting {
+					t.Errorf("%s routes to query_lfx_insights = %v, want %v", name, routed, tc.wantRouting)
+				}
+			}
+		})
+	}
+}

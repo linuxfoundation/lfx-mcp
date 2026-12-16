@@ -1,0 +1,13 @@
+# GET /v1-alpha/organizations/{slug}/..., the premium-only organization
+# endpoints, for a caller on the basic tier.
+# Hand-made. Body: TierForbiddenError in api/src/lib/errors.ts, sent by Fastify's
+# default error handler, as pinned by forbiddenBody in api/tests/tier.test.ts in
+# linuxfoundation/insights. Rate limit headers: api/src/rate-limit.ts.
+# Replace with a recorded response: see README.md.
+HTTP/1.1 403 Forbidden
+content-type: application/json; charset=utf-8
+x-ratelimit-limit: 5
+x-ratelimit-remaining: 4
+x-ratelimit-reset: 1
+
+{"statusCode":403,"code":"tier_forbidden","error":"Forbidden","message":"This endpoint requires the premium tier"}

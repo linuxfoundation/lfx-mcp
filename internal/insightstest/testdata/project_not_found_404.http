@@ -1,0 +1,13 @@
+# GET /v1-alpha/projects/kuberntes, an unknown project slug.
+# Hand-made. Body: the /projects/:slug route in api/src/versions/v1-alpha/projects.ts
+# (ProjectNotFound), as pinned by "adds the closest projects to the 404 body" in
+# api/tests/project-endpoint.test.ts in linuxfoundation/insights (#1186).
+# Rate limit headers: api/src/rate-limit.ts.
+# Replace with a recorded response: see README.md.
+HTTP/1.1 404 Not Found
+content-type: application/json; charset=utf-8
+x-ratelimit-limit: 5
+x-ratelimit-remaining: 4
+x-ratelimit-reset: 1
+
+{"statusCode":404,"code":"not_found","error":"Not Found","message":"Project not found","candidates":[{"slug":"k8s","name":"Kubernetes"},{"slug":"kuberay","name":"KubeRay"}]}

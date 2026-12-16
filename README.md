@@ -444,6 +444,8 @@ These tools are listed only when the deployment sets `insights_api_url`/`LFXMCP_
 | `explore_lfx_insights` | List the Insights API endpoints, their parameters and metric definitions                             |
 | `query_lfx_insights`   | Read project and collection health metrics from the Insights API, for explicit dates                 |
 
+When `query_lfx_insights` is called with a project slug Insights does not know, it returns the close project slugs Insights suggests, with their names. It never retries on its own: the caller picks a slug and calls again.
+
 ### B2B Organizations
 
 | Tool              | Description                                |

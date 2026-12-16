@@ -140,6 +140,9 @@ func handleQueryLFXInsights(ctx context.Context, req *mcp.CallToolRequest, args 
 	requestPath := route.requestPath(pathValues)
 	resp, err := cfg.Client.GetResponseLimit(ctx, requestPath, query, insightsMaxReadBytes)
 	if failure := insightsErrorResult(ctx, logger, route.template, resp, err); failure != nil {
+		if unknown := insightsUnknownProjectFailure(ctx, logger, cfg.Client, route, pathValues, resp); unknown != nil {
+			return unknown, nil, nil
+		}
 		return failure, nil, nil
 	}
 

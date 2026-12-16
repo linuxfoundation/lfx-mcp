@@ -1,0 +1,10 @@
+# Any endpoint, when Tinybird or Postgres behind the API fails.
+# Hand-made. Body: UpstreamUnavailableError in api/src/lib/errors.ts, thrown by
+# api/src/clients/tinybird.ts and api/src/clients/postgres.ts, sent by Fastify's
+# default error handler; code pinned by api/tests/*.test.ts ("upstream_unavailable")
+# and listed in api/docs/site/errors.md in linuxfoundation/insights.
+# Replace with a recorded response: see README.md.
+HTTP/1.1 503 Service Unavailable
+content-type: application/json; charset=utf-8
+
+{"statusCode":503,"code":"upstream_unavailable","error":"Service Unavailable","message":"An upstream data source is unavailable"}

@@ -1,9 +1,9 @@
 # Warehouse or LFX Insights — which source answers
 
-This session also lists query_lfx_insights and explore_lfx_insights. They read
-the LFX Insights API: open source projects and collections as LFX Insights
-shows them. The standard metrics, the semantic layer and query_lfx_lens read
-the LFX warehouse. Choose the source before the first call:
+This session also lists query_lfx_insights. It reads the LFX Insights API:
+open source projects and collections as LFX Insights shows them. The
+standard metrics, the semantic layer and query_lfx_lens read the LFX
+warehouse. Choose the source before the first call:
 
 - Staff and internal questions: the warehouse tools, first. Memberships,
   revenue, Salesforce accounts, foundations and the LF project hierarchy,

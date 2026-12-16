@@ -1,12 +1,14 @@
 // Copyright The Linux Foundation and contributors.
 // SPDX-License-Identifier: MIT
 
+// Package main provides the LFX MCP server binary with support for stdio and HTTP transports.
 package main
 
 import (
 	"context"
 	"io"
 	"log/slog"
+	"slices"
 	"strings"
 	"testing"
 
@@ -80,6 +82,7 @@ func TestNewServer_GuidanceRoutesToInsightsOnlyWhenListed(t *testing.T) {
 		{"staff, no suite", true, withGuidance(insightsTools...), staff, nil, false},
 		{"staff, suite selected, Insights API not configured", false, withGuidance(insightsTools...), staff, insightsSuite, false},
 		{"staff, suite selected, only explore enabled", true, withGuidance("explore_lfx_insights"), staff, insightsSuite, false},
+		{"staff, suite selected, only query enabled", true, withGuidance("query_lfx_insights"), staff, insightsSuite, true},
 		{"staff machine account, suite selected", true, withGuidance(insightsTools...), staffMachine, insightsSuite, false},
 	}
 	for _, tc := range cases {
@@ -98,6 +101,9 @@ func TestNewServer_GuidanceRoutesToInsightsOnlyWhenListed(t *testing.T) {
 				}
 				if !tc.wantRouting && strings.Contains(text, "Insights") {
 					t.Errorf("%s names Insights on a server that does not list query_lfx_insights", name)
+				}
+				if !slices.Contains(tc.cfg.Tools, "explore_lfx_insights") && strings.Contains(text, "explore_lfx_insights") {
+					t.Errorf("%s names explore_lfx_insights on a server that does not list it", name)
 				}
 			}
 		})

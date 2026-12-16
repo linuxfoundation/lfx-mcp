@@ -1,6 +1,7 @@
 // Copyright The Linux Foundation and contributors.
 // SPDX-License-Identifier: MIT
 
+// Package tools provides MCP tool implementations for the LFX MCP server.
 package tools
 
 import (
@@ -42,7 +43,7 @@ func TestInsightsRouting_ServedOnlyWhenInsightsIsListed(t *testing.T) {
 func TestInsightsRoutingGuidanceContent(t *testing.T) {
 	text := flattened(insightsRoutingGuidance)
 	for _, want := range []string{
-		"query_lfx_insights and explore_lfx_insights",
+		"This session also lists query_lfx_insights. It reads the LFX Insights API",
 		// staff and internal questions: the warehouse first
 		"Staff and internal questions: the warehouse tools, first.",
 		"Salesforce accounts, foundations and the LF project hierarchy",

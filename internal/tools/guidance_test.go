@@ -975,7 +975,7 @@ func TestStandardMetricsGuidanceMeetingAttendanceRate(t *testing.T) {
 	}
 }
 
-// TestSemanticLayerGuidanceNewRecipes pins the eight recipes for the domains
+// TestSemanticLayerGuidanceNewRecipes pins the ten recipes for the domains
 // that have no standard-metric family: every metric name, the stored literals
 // callers filter on, the traps that bite (the as-of snapshot, the source_system
 // overlap, the mixed maturity column, the per-event returning rule, the
@@ -992,6 +992,8 @@ func TestSemanticLayerGuidanceNewRecipes(t *testing.T) {
 		"24. EVENT AUDIENCE":         {"registration_id__weeks_before_event_start", "registration_id__days_before_event_start", "late_registrations_10d", "paid_registrations / total_registrations", "registration_id__ticket_category", "returning_registrants_365d", "returning_registrant_rate_365d", "counts once, as returning if any registration is", "accepted_speakers", "total_speakers", "repeat_speakers_365d", "event_id__event_name, never registration_id__event_name", "total_unique_registrants", "registration date", "NULL on synthetic speaker rows", "'Speaker', 'Sponsor', 'Staff / Volunteer', 'Media / Analyst', 'Scholarship', 'Academic / Student', 'Attendee'"},
 		"25. MEMBER TOUCHES":         {"at account level: a parent's membership does not cover a subsidiary", "member_orgs_active", "member_orgs_with_any_touch", "member_orgs_zero_activity", "paying_member_orgs_with_any_touch", "paying_member_orgs_zero_activity", "idle months alone do not make it zero", "paying_member_orgs_active", "non_member_active_orgs", "touch_key__membership_status", "touch_code_activities", "touch_collab_activities", "touch_meeting_attendances", "touch_event_registrations", "touch_key__foundation_slug", "account__top_parent_id", "account__top_parent_name", "metric_time is MONTH only", "a DAY filter is refused", "'Former Member' against 'Never Member'", "metric_time__month"},
 		"26. ARRIVALS AND RETENTION": {"arrival_organizations", "arrivals_with_prior_12m_touch", "arrivals_prior_touch_rate", "arrivals_with_first_3m_touch", "install date", "not final for recent arrivals", "cohort_paying_members", "cohort_not_member_after_12m", "cohort_12m_lapse_rate", "cohort_12m_retention_rate", "pin cohort_key__as_of_date to ONE 1 January", "cohort_key__is_outcome_known = true", "cohort_key__foundation_slug", "install date, DAY or MONTH", "arrival_key__foundation_slug", "not a member of that foundation, of any tier, 12 months later", "NOT the PCC churn and NOT the North Star 90-day rule", "not a member a year later", "never \"churned\" bare", "an organisation counts once, as lapsed if it lapsed in any of them"},
+		"27. COMPANY ATTRIBUTION":    {"primary_key__", "enrollment_id__", "registration_id__", "speaker_key__", "resolved_top_parent_id", "resolved_top_parent_name", "several parents share a name", "resolved_account_name can name a subsidiary", "account_attribution_source", "own_account", "verified_email_domain", "lf_internal", "unattributed", "LF staff addresses never", "A row's company is its own CRM account when that is a real organisation, else the account that records the person's email domain as its own", "filter by <prefix>__resolved_top_parent_id (exact: several parents share a name) and show <prefix>__resolved_top_parent_name", "primary_key__ (unique_attendees)", "speaker_key__ (total_speakers)", "still a floor", "is the row's own account only and does not change", "show the split when the caller wants CRM-only figures", "account__*"},
+		"28. CROSS-DOMAIN OVERLAP":   {"people_active", "people_multi_domain", "foundation_people_active", "foundation_people_events_and_training", "pin metric_time to ONE window_end_month", "silently reads an earlier one", "foundation_people_* filtered to ONE overlap_key__scope_slug", "person-foundation pairs", "never group by the overlap_key row key itself", "LF-wide questions take people_*", "trailing 12 months ending at one month's end", "say the window in the answer", "events = accepted registrations; training = enrollments or certificates; meetings = attended, board and governance included; code = non-bot code contributions", "Overlaps involving code are a lower bound: most code contributors cannot be matched to the same person elsewhere, so say so", "overlap_key__is_in_training", "overlap_key__domain_count", "flag combinations, never people", "lower bound", "Committee seats are not here"},
 	}
 	for head, names := range recipes {
 		_, rest, ok := strings.Cut(sl, head)
@@ -1000,7 +1002,7 @@ func TestSemanticLayerGuidanceNewRecipes(t *testing.T) {
 			continue
 		}
 		body, _, _ := strings.Cut(rest, " ## Worked examples")
-		for next := 19; next <= 27; next++ {
+		for next := 19; next <= 29; next++ {
 			if i := strings.Index(body, fmt.Sprintf(" %d. ", next)); i >= 0 {
 				body = body[:i]
 			}
@@ -1022,7 +1024,15 @@ func TestSemanticLayerGuidanceNewRecipes(t *testing.T) {
 		"never group the raw column or read NULL as a stage",
 		// the join trap
 		"cla_groups has only cla_group__* dimensions: group it by cla_group__cla_group_name, no project filter",
+		// the overlap window and scope rules
+		"pin metric_time to ONE window_end_month",
+		"per-foundation questions foundation_people_* filtered to ONE overlap_key__scope_slug",
+		// recipe 14 floors, corrected
+		"FLOORS (account__*): edX enrollments carry no account",
+		"recipe 27's resolved dimensions attribute part of those rows",
 		// routing
+		"Company attribution (which company an attendee, learner, registrant or speaker counts for, by email domain too) and cross-domain overlap (people active in events, training, meetings and code) are recipes 27-28",
+		"is recipe 28, not a lens question",
 		"Mailing lists, poll votes, webinars, EasyCLA, project maturity, event audience (pacing, ticket mix, returning registrants, repeat speakers), member touches, and membership arrivals and 12-month cohorts have no standard-metric family: recipes 19-26",
 		"the attendance rate is meeting_attendance_rate (invited who attended / invited, in [0, 1], excludes walk-ins, NULL with no invitees)",
 	} {
@@ -1037,10 +1047,11 @@ func TestSemanticLayerGuidanceNewRecipes(t *testing.T) {
 }
 
 // TestSemanticLayerGuidanceEasyCLAProjectFilter pins recipe 22's trap: the
-// project filter matches only the projects a CLA group's records name, so a
-// zero from it means no CLA group was found for the project, never zero
+// project filter matches the group's attachment project, the projects it lists
+// and the projects owning a repository it enforces, so a zero from it means no CLA group was found for the project, never zero
 // signers, and the fallback is the foundation's group, reported as the
-// group's. The k8s example is one removable clause.
+// group's. The k8s example is no longer pinned: the project filter now reaches
+// the projects owning a repository the group enforces.
 func TestSemanticLayerGuidanceEasyCLAProjectFilter(t *testing.T) {
 	sl := strings.Join(strings.Fields(semanticLayerGuidance), " ")
 	_, rest, ok := strings.Cut(sl, "22. EASYCLA.")
@@ -1053,11 +1064,12 @@ func TestSemanticLayerGuidanceEasyCLAProjectFilter(t *testing.T) {
 	}
 	for _, want := range []string{
 		"Signatures belong to a CLA group, not a project",
-		"easycla_signature__cla_group_project_paths LIKE '%/<slug>/%' matches only the projects the group's records name",
+		"easycla_signature__cla_group_project_paths LIKE '%/<slug>/%' matches the group's attachment project, the projects it lists and the projects owning a repository it enforces",
 		"a zero or empty result is no CLA group found for the project, never zero signers: say so",
+		"cla_signing_companies counts companies with a corporate CLA or an employee acknowledgement",
+		"easycla_signature__record_type = 'ccla'",
 		"find the foundation's group by cla_group_name with cla_group_id beside it",
 		"its figures are the group's, shared by every project it covers",
-		"(e.g. k8s signs through the CNCF group)",
 	} {
 		if !strings.Contains(body, want) {
 			t.Errorf("recipe 22 missing %q", want)

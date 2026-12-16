@@ -967,3 +967,27 @@ func TestRegisterQueryLFXInsights(t *testing.T) {
 		}
 	}
 }
+
+// TestQueryLFXInsightsDescription_SlugGuidance pins the slug rule: metric
+// endpoints answer an unknown slug with zeros or nulls instead of an error,
+// so the description must send the model to confirm the slug first, and its
+// examples must use a slug Insights knows.
+func TestQueryLFXInsightsDescription_SlugGuidance(t *testing.T) {
+	text := flattened(queryLFXInsightsDescription)
+	for _, want := range []string{
+		"Kubernetes is k8s",
+		"Metric endpoints answer an unknown slug with zeros or nulls, not an error: confirm it via /projects/{slug}, which suggests close slugs",
+	} {
+		if !strings.Contains(text, want) {
+			t.Errorf("query_lfx_insights description missing %q", want)
+		}
+	}
+	for name, text := range map[string]string{
+		"query_lfx_insights":   queryLFXInsightsDescription,
+		"explore_lfx_insights": exploreLFXInsightsDescription,
+	} {
+		if strings.Contains(text, "/projects/kubernetes") {
+			t.Errorf("%s description uses /projects/kubernetes, a slug Insights does not know", name)
+		}
+	}
+}

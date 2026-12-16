@@ -30,7 +30,7 @@ Known limit: when a project joins a collection, its history shows up in the coll
 
 // ExploreLFXInsightsArgs defines the input for explore_lfx_insights.
 type ExploreLFXInsightsArgs struct {
-	Path   string `json:"path,omitempty" jsonschema:"One endpoint to describe in full, as its template (/v1-alpha/projects/{slug}/development/active-days) or a concrete path (/v1-alpha/projects/kubernetes/development/active-days). The /v1-alpha prefix is optional. Takes precedence over search."`
+	Path   string `json:"path,omitempty" jsonschema:"One endpoint to describe in full, as its template (/v1-alpha/projects/{slug}/development/active-days) or a concrete path (/v1-alpha/projects/k8s/development/active-days). The /v1-alpha prefix is optional. Takes precedence over search."`
 	Search string `json:"search,omitempty" jsonschema:"Words that must all appear in an endpoint's path, summary or area, e.g. 'leaderboard' or 'review time'. Omit both arguments to list every endpoint."`
 }
 

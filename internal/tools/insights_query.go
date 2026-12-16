@@ -35,11 +35,13 @@ const (
 	insightsEarliestDay = "2000-01-01"
 )
 
-const queryLFXInsightsDescription = `Run one GET endpoint of the LFX Insights API as the signed-in user and return its JSON. Find endpoints, their parameters and project or collection slugs with explore_lfx_insights first.
+const queryLFXInsightsDescription = `Run one GET endpoint of the LFX Insights API as the signed-in user and return its JSON. Find endpoints and their parameters with explore_lfx_insights first.
 
 Which source: LF staff also see the LFX warehouse tools (query_lfx_standard_metrics, query_lfx_semantic_layer). When they are listed, they answer staff and internal questions first (memberships, foundations, Salesforce accounts, events, training); this API answers collections, Insights metrics such as the health score, projects as LFX Insights shows them, and what the warehouse tools cannot. Without them, this API is the only source. Say which concept an answer used: a collection is not a foundation, and an organization here is a CDP organization, not a Salesforce account.
 
-path is the endpoint path with its parameters filled in, such as /projects/kubernetes/contributors/active-contributors or /projects. params holds the endpoint's query parameters, such as {"granularity": "monthly"}; a list sends a parameter that takes several values, such as repos. A path or parameter the API's OpenAPI spec doesn't list is refused before any call.
+path is the endpoint path with its parameters filled in, such as /projects/k8s/contributors/active-contributors or /projects. params holds query parameters, such as {"granularity": "monthly"}; a list sends a multi-value one, such as repos. A path or parameter the spec doesn't list is refused before any call.
+
+Slugs can differ from names (Kubernetes is k8s). Metric endpoints answer an unknown slug with zeros or nulls, not an error: confirm it via /projects/{slug}, which suggests close slugs, or /projects with search.
 
 Endpoints with a period always get explicit whole UTC days: start_date is inclusive and end_date is exclusive, the day after the last day counted. Without them the period is the 12 months before today; today is left out because its data is still arriving. Weekly buckets run Sunday to Saturday.
 
@@ -49,7 +51,7 @@ Make calls one at a time: the rate limit is per user per second and shared with 
 
 // QueryLFXInsightsArgs defines the input for query_lfx_insights.
 type QueryLFXInsightsArgs struct {
-	Path      string         `json:"path" jsonschema:"Endpoint path with its parameters filled in, as explore_lfx_insights lists it, such as /projects/kubernetes/contributors/active-contributors. No query string: put query parameters in params. (required)"`
+	Path      string         `json:"path" jsonschema:"Endpoint path with its parameters filled in, as explore_lfx_insights lists it, such as /projects/k8s/contributors/active-contributors. No query string: put query parameters in params. (required)"`
 	Params    map[string]any `json:"params,omitempty" jsonschema:"Query parameters the endpoint lists, by name, such as {\"granularity\": \"monthly\"}. A list sends a parameter that takes several values, such as repos. The period goes in start_date and end_date, not here."`
 	StartDate string         `json:"start_date,omitempty" jsonschema:"First day of the period, YYYY-MM-DD in UTC, inclusive. Only for endpoints with a period. Default: 12 months before end_date."`
 	EndDate   string         `json:"end_date,omitempty" jsonschema:"Day after the last day of the period, YYYY-MM-DD in UTC: exclusive, so 2026-01-01 ends the period on 2025-12-31. At most tomorrow, to take in today so far. Only for endpoints with a period. Default: today."`
@@ -99,7 +101,7 @@ func handleQueryLFXInsights(ctx context.Context, req *mcp.CallToolRequest, args 
 		return errorResult("LFX Insights is not configured on this server."), nil, nil
 	}
 	if strings.TrimSpace(args.Path) == "" {
-		return errorResult("path is required: the endpoint path, such as /projects/kubernetes. Find endpoints with explore_lfx_insights."), nil, nil
+		return errorResult("path is required: the endpoint path, such as /projects/k8s. Find endpoints with explore_lfx_insights."), nil, nil
 	}
 	if strings.Contains(args.Path, "?") {
 		return errorResult("Put query parameters in params, not in path."), nil, nil
@@ -170,7 +172,7 @@ func handleQueryLFXInsights(ctx context.Context, req *mcp.CallToolRequest, args 
 }
 
 func insightsNotAnEndpoint(path, reason string) string {
-	return fmt.Sprintf("%q is not an endpoint of the LFX Insights API: %s. Paths look like /projects/kubernetes/contributors/active-contributors; find them with explore_lfx_insights.", path, reason)
+	return fmt.Sprintf("%q is not an endpoint of the LFX Insights API: %s. Paths look like /projects/k8s/contributors/active-contributors; find them with explore_lfx_insights.", path, reason)
 }
 
 func insightsQuery(route *insightsRoute, endpoint string, params map[string]any) (url.Values, map[string]any, string) {

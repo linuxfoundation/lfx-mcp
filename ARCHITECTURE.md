@@ -151,10 +151,11 @@ The server therefore exchanges the user's MCP JWT for an Insights-audience token
 (`insights_api_audience`), through the same Custom Token Exchange profile as above but with a
 second token-exchange client of its own, and sends that token to the Insights API through its
 Cloudflare Worker. That second client signs in to Auth0 as the same `LFX MCP Server` client
-(`client_id`, its secret or signing key, `token_endpoint`) and asks only for the other audience. The
-server refuses to start when `insights_api_audience` is set without `token_endpoint` and
-`client_id`. The Worker and the API verify the token and read the user's LFID from it, so the
-server runs no access-check of its own, as with the native LFX Self Service tools.
+(`client_id`, its secret or signing key, `token_endpoint`) and asks only for the other audience. When
+`insights_api_audience` is set without `token_endpoint` or `client_id`, the server still starts,
+but it logs a warning and does not list the Insights tools. The Worker and the API verify the token and read the user's
+LFID from it, so the server runs no access-check of its own, as with the native LFX Self Service
+tools.
 
 Unlike the LFX Self Service path, there is **no client credentials fallback**. Stdio, static
 API-key and M2M callers have no person to exchange for, and the server's own M2M identity would put

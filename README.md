@@ -466,7 +466,7 @@ These tools are listed only when the deployment sets `insights_api_url`/`LFXMCP_
 | `explore_lfx_insights` | List the Insights API endpoints, their parameters and metric definitions                             |
 | `query_lfx_insights`   | Read project and collection health metrics from the Insights API, for explicit dates                 |
 
-Projects and collections are named by their Insights slug, as in `/projects/kubernetes`; there is no lookup by project name or LFX project ID. When `query_lfx_insights` is called with a project slug Insights does not know, it returns the close project slugs Insights suggests, with their names. It never retries on its own: the caller picks a slug and calls again.
+The metric endpoints name projects and collections by their Insights slug, as in `/projects/kubernetes`. The server matches projects by slug only and translates no LFX project name or ID into a slug; to find a slug, search the Insights `/projects` endpoint by name (`search`). When `query_lfx_insights` is called with a project slug Insights does not know, it returns the close project slugs Insights suggests, with their names. It never retries on its own: the caller picks a slug and calls again.
 
 - **Deployment:** an HTTP server also needs `insights_api_audience`/`LFXMCP_INSIGHTS_API_AUDIENCE`, the audience it exchanges the user's token for; without it the tools are not listed.
 - **Periods** are whole UTC days: `start_date` is inclusive and `end_date` exclusive (the day after the last day counted). Without them the period is the 12 months before today; today is left out because its data is still arriving.

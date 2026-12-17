@@ -82,7 +82,6 @@ func TestExploreLFXInsightsRegistration(t *testing.T) {
 		"/collections/{slug}",
 		"start_date (inclusive)",
 		"end_date (exclusive)",
-		"backfill",
 	} {
 		if !strings.Contains(tool.Description, want) {
 			t.Errorf("description missing %q", want)

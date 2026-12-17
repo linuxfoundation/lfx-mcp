@@ -47,38 +47,46 @@ func TestGuidanceDescriptions_ShortAndFunctional(t *testing.T) {
 }
 
 // TestGuidanceTools_RegisterReadOnly checks both tools register under their
-// gateable names with read-only annotations.
+// gateable names with read-only annotations, and that the Insights routing
+// changes only their results: tools/list stays the same whether or not the
+// server lists the Insights tools.
 func TestGuidanceTools_RegisterReadOnly(t *testing.T) {
 	for _, tc := range []struct {
 		name     string
-		register func(*mcp.Server)
+		register func(*mcp.Server, bool)
 	}{
 		{"read_lfx_semantic_layer_guidance", RegisterSemanticLayerGuidance},
 		{"read_lfx_standard_metrics_guidance", RegisterStandardMetricsGuidance},
 	} {
-		tool := listRegisteredTool(t, tc.name, tc.register)
+		tool := listRegisteredTool(t, tc.name, func(s *mcp.Server) { tc.register(s, false) })
 		if tool.Annotations == nil || !tool.Annotations.ReadOnlyHint {
 			t.Errorf("%s must carry ReadOnlyHint", tc.name)
+		}
+		withRouting := listRegisteredTool(t, tc.name, func(s *mcp.Server) { tc.register(s, true) })
+		if withRouting.Description != tool.Description {
+			t.Errorf("%s: the Insights routing changed the description", tc.name)
 		}
 	}
 }
 
 // TestGuidanceHandlers_ReturnTheDocuments checks the handlers hand back the
-// embedded documents verbatim.
+// embedded documents verbatim when the server lists no Insights tool.
 func TestGuidanceHandlers_ReturnTheDocuments(t *testing.T) {
-	res, _, err := handleSemanticLayerGuidance(context.Background(), nil, GuidanceArgs{})
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
-	if got := resultText(t, res); got != semanticLayerGuidance || len(got) < 5000 {
-		t.Errorf("semantic layer guidance result is not the embedded document (len %d)", len(got))
-	}
-	res, _, err = handleStandardMetricsGuidance(context.Background(), nil, GuidanceArgs{})
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
-	if got := resultText(t, res); got != standardMetricsGuidance || len(got) < 1500 {
-		t.Errorf("standard metric guidance result is not the embedded document (len %d)", len(got))
+	for _, tc := range []struct {
+		name     string
+		document string
+		minLen   int
+	}{
+		{"semantic layer guidance", semanticLayerGuidance, 5000},
+		{"standard metric guidance", standardMetricsGuidance, 1500},
+	} {
+		res, _, err := guidanceHandler(withInsightsRouting(tc.document, false))(context.Background(), nil, GuidanceArgs{})
+		if err != nil {
+			t.Fatalf("%s: unexpected error: %v", tc.name, err)
+		}
+		if got := resultText(t, res); got != tc.document || len(got) < tc.minLen {
+			t.Errorf("%s result is not the embedded document (len %d)", tc.name, len(got))
+		}
 	}
 }
 
@@ -784,8 +792,13 @@ func TestStandardMetricsGuidanceMaintainerSplitsAndRepresentation(t *testing.T) 
 // needs is read at request time into applied.coverage or not at all.
 func TestSemanticLayerGuidanceCarriesNoDataRatio(t *testing.T) {
 	ratio := regexp.MustCompile(`\b\d+(\.\d+)?(-\d+(\.\d+)?)?\s?(x\b|%)|~\d`)
-	for _, m := range ratio.FindAllString(semanticLayerGuidance, -1) {
-		t.Errorf("semantic layer guidance carries the data ratio %q; say it in words", m)
+	for name, text := range map[string]string{
+		"semantic layer guidance": semanticLayerGuidance,
+		"Insights routing":        insightsRoutingGuidance,
+	} {
+		for _, m := range ratio.FindAllString(text, -1) {
+			t.Errorf("%s carries the data ratio %q; say it in words", name, m)
+		}
 	}
 }
 
@@ -813,6 +826,7 @@ func TestGuidanceHealthIsV2ByName(t *testing.T) {
 	for name, text := range map[string]string{
 		"semantic layer guidance":  semanticLayerGuidance,
 		"standard metric guidance": standardMetricsGuidance,
+		"Insights routing":         insightsRoutingGuidance,
 		"tool description":         standardMetricsDescription,
 	} {
 		if m := v1.FindString(text); m != "" {
@@ -833,6 +847,7 @@ func TestGuidanceCarriesNoCalendarDate(t *testing.T) {
 	for name, text := range map[string]string{
 		"semantic layer guidance":  semanticLayerGuidance,
 		"standard metric guidance": standardMetricsGuidance,
+		"Insights routing":         insightsRoutingGuidance,
 	} {
 		for n, line := range strings.Split(text, "\n") {
 			if year.MatchString(line) && !allowed.MatchString(line) {

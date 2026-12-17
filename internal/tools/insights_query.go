@@ -35,19 +35,23 @@ const (
 	insightsEarliestDay = "2000-01-01"
 )
 
-const queryLFXInsightsDescription = `Run one GET endpoint of the LFX Insights API as the signed-in user and return its JSON. Find endpoints, their parameters and project or collection slugs with explore_lfx_insights first.
+const queryLFXInsightsDescription = `Run one GET endpoint of the LFX Insights API as the signed-in user and return its JSON. Find endpoints and parameters with explore_lfx_insights first.
 
-path is the endpoint path with its parameters filled in, such as /projects/kubernetes/contributors/active-contributors or /projects. params holds the endpoint's query parameters, such as {"granularity": "monthly"}; a list sends a parameter that takes several values, such as repos. A path or parameter the API's OpenAPI spec doesn't list is refused before any call.
+Which source: if query_lfx_semantic_layer or query_lfx_standard_metrics is listed, their guidance routes each question: read it BEFORE the first metrics call. They answer activity on LF projects and foundations (contributors, contributions, organizations, maintainers), memberships, accounts, events, training and meetings; this tool answers collections, a project's health score, badges, security, packages, development (PRs, issues, review times), retention, the OSS Index, non-LF projects, and anything asked of Insights by name. If neither is listed, this tool answers that activity too. For a foundation, use its curated collection (/collections/cncf): /projects/cncf is only the foundation's own repos, not the foundation. Organizations here are CDP organizations, not Salesforce accounts.
 
-Endpoints with a period always get explicit whole UTC days: start_date is inclusive and end_date is exclusive, the day after the last day counted. Without them the period is the 12 months before today; today is left out because its data is still arriving.
+path: the endpoint path, parameters filled in, e.g. /projects/k8s/contributors/active-contributors. params: query parameters, e.g. {"granularity": "monthly"}; a list sends a multi-value one (repos). Paths or parameters the spec doesn't list are refused.
 
-The result echoes the endpoint, its definition from the spec, the project or collection, the period and the parameters sent: state them with the answer, and take metric definitions from the definition. Responses over 64 KiB are cut: ask for a shorter period, a coarser granularity, fewer repos or a smaller pageSize.
+Slugs can differ from names (Kubernetes is k8s). Metric endpoints answer an unknown slug with zeros or nulls, not an error: confirm it via /projects/{slug}, which suggests close slugs, or /projects with search.
 
-Make calls one at a time: the rate limit is per user per second and shared with the user's own API tokens. Organization endpoints need an LFX membership (the premium tier).`
+Periods are whole UTC days: start_date inclusive, end_date exclusive (the day after the last day counted). Default: the 12 months before today (today's data is still arriving). Weekly buckets run Sunday to Saturday.
+
+The result echoes the endpoint, its definition, the project or collection, the period and the parameters: state them with the answer, take definitions from it. Responses over 64 KiB are cut: narrow the period, granularity, repos or pageSize.
+
+Make calls one at a time: the per-user rate limit is shared with their own API tokens. Organization endpoints need an LFX membership (the premium tier).`
 
 // QueryLFXInsightsArgs defines the input for query_lfx_insights.
 type QueryLFXInsightsArgs struct {
-	Path      string         `json:"path" jsonschema:"Endpoint path with its parameters filled in, as explore_lfx_insights lists it, such as /projects/kubernetes/contributors/active-contributors. No query string: put query parameters in params. (required)"`
+	Path      string         `json:"path" jsonschema:"Endpoint path with its parameters filled in, as explore_lfx_insights lists it, such as /projects/k8s/contributors/active-contributors. No query string: put query parameters in params. (required)"`
 	Params    map[string]any `json:"params,omitempty" jsonschema:"Query parameters the endpoint lists, by name, such as {\"granularity\": \"monthly\"}. A list sends a parameter that takes several values, such as repos. The period goes in start_date and end_date, not here."`
 	StartDate string         `json:"start_date,omitempty" jsonschema:"First day of the period, YYYY-MM-DD in UTC, inclusive. Only for endpoints with a period. Default: 12 months before end_date."`
 	EndDate   string         `json:"end_date,omitempty" jsonschema:"Day after the last day of the period, YYYY-MM-DD in UTC: exclusive, so 2026-01-01 ends the period on 2025-12-31. At most tomorrow, to take in today so far. Only for endpoints with a period. Default: today."`
@@ -97,7 +101,7 @@ func handleQueryLFXInsights(ctx context.Context, req *mcp.CallToolRequest, args 
 		return errorResult("LFX Insights is not configured on this server."), nil, nil
 	}
 	if strings.TrimSpace(args.Path) == "" {
-		return errorResult("path is required: the endpoint path, such as /projects/kubernetes. Find endpoints with explore_lfx_insights."), nil, nil
+		return errorResult("path is required: the endpoint path, such as /projects/k8s. Find endpoints with explore_lfx_insights."), nil, nil
 	}
 	if strings.Contains(args.Path, "?") {
 		return errorResult("Put query parameters in params, not in path."), nil, nil
@@ -168,7 +172,7 @@ func handleQueryLFXInsights(ctx context.Context, req *mcp.CallToolRequest, args 
 }
 
 func insightsNotAnEndpoint(path, reason string) string {
-	return fmt.Sprintf("%q is not an endpoint of the LFX Insights API: %s. Paths look like /projects/kubernetes/contributors/active-contributors; find them with explore_lfx_insights.", path, reason)
+	return fmt.Sprintf("%q is not an endpoint of the LFX Insights API: %s. Paths look like /projects/k8s/contributors/active-contributors; find them with explore_lfx_insights.", path, reason)
 }
 
 func insightsQuery(route *insightsRoute, endpoint string, params map[string]any) (url.Values, map[string]any, string) {

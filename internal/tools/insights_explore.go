@@ -18,19 +18,17 @@ import (
 // to explain both arguments: clients that compact schemas replace optional
 // parameter descriptions with a generated summary (see the note on
 // QuerySemanticLayerArgs).
-const exploreLFXInsightsDescription = `Find LFX Insights API endpoints and how to call them. The API covers open source projects and collections tracked by LFX Insights: contributors and organizations (active, leaderboards, retention, dependency, geography), development (commits, pull requests, code reviews, issues, merge and review times), popularity (stars, forks, packages, mailing lists, search queries), security (assessment, vulnerabilities), health score, badges, leaderboards, organizations and the OSS Index. All endpoints are GET; query_lfx_insights runs them.
+const exploreLFXInsightsDescription = `Find LFX Insights API endpoints and how to call them. The API covers open source projects and collections tracked by LFX Insights: contributors and organizations (active, leaderboards, retention, dependency, geography), development (commits, pull requests, code reviews, issues, merge and review times), popularity (stars, forks, packages, mailing lists, search queries), security (assessment, vulnerabilities), health score, badges, leaderboards, organizations and the OSS Index. All endpoints are GET; query_lfx_insights runs them, and says which questions this API answers.
 
 - No arguments: every endpoint, grouped by area, with its summary and required query parameters.
 - search: words that must all appear in an endpoint's path, summary or area, e.g. 'leaderboard' or 'review time'.
 - path: one endpoint in full: what it returns, every parameter with its type, allowed values, default and whether it is required, and every response field. Give the template (/v1-alpha/projects/{slug}/development/active-days) or a concrete path.
 
-Describe an endpoint before its first query_lfx_insights call; never guess parameter names or values. Most routes take a project slug (/projects/{slug}/...) and have a collection twin (/collections/{slug}/...) that takes no repos filter. A period is never a query parameter: set it with query_lfx_insights' start_date (inclusive) and end_date (exclusive), whole UTC days.
-
-Known limit: when a project joins a collection, its history shows up in the collection's figures only after a manual backfill, so a recently added project can be missing or undercounted.`
+Describe an endpoint before its first query_lfx_insights call; never guess parameter names or values. Most routes take a project slug (/projects/{slug}/...) and have a collection twin (/collections/{slug}/...) that takes no repos filter. A period is never a query parameter: set it with query_lfx_insights' start_date (inclusive) and end_date (exclusive), whole UTC days.`
 
 // ExploreLFXInsightsArgs defines the input for explore_lfx_insights.
 type ExploreLFXInsightsArgs struct {
-	Path   string `json:"path,omitempty" jsonschema:"One endpoint to describe in full, as its template (/v1-alpha/projects/{slug}/development/active-days) or a concrete path (/v1-alpha/projects/kubernetes/development/active-days). The /v1-alpha prefix is optional. Takes precedence over search."`
+	Path   string `json:"path,omitempty" jsonschema:"One endpoint to describe in full, as its template (/v1-alpha/projects/{slug}/development/active-days) or a concrete path (/v1-alpha/projects/k8s/development/active-days). The /v1-alpha prefix is optional. Takes precedence over search."`
 	Search string `json:"search,omitempty" jsonschema:"Words that must all appear in an endpoint's path, summary or area, e.g. 'leaderboard' or 'review time'. Omit both arguments to list every endpoint."`
 }
 

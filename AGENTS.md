@@ -251,7 +251,7 @@ The LFX Insights tools (`query_lfx_insights`, `explore_lfx_insights`) are the si
 
 There are two ways to switch the Insights tools off:
 
-1. Leave them out of `LFXMCP_TOOLS` (a deployment on the default list sets an explicit one), or unset `insights_api_url`. Either hides them from every caller on the next request.
+1. Leave them out of `LFXMCP_TOOLS` (a deployment on the default list sets an explicit one), or unset `insights_api_url`. Either hides them from every caller once the pods restart: both are read at start-up.
 2. Change the Insights Worker's `JWT_CLIENT_IDS` on the API side. The Insights team owns this switch.
 
 ### Tool suites

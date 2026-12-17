@@ -65,13 +65,6 @@ func TestQueryBackedLookups_EmptyPageSaysNotVisible(t *testing.T) {
 				return handleGetPastMeetingParticipant(fullViewCtx(), stubCallToolRequest(), GetPastMeetingParticipantArgs{UID: "id-1"})
 			},
 		},
-		{
-			name:  "get_past_meeting_summary",
-			label: "past meeting summary",
-			call: func() (*mcp.CallToolResult, any, error) {
-				return handleGetPastMeetingSummary(context.Background(), stubCallToolRequest(), GetPastMeetingSummaryArgs{UID: "id-1"})
-			},
-		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			api := setupMeetingLookupTest(t)
@@ -108,6 +101,7 @@ func getPastMeetingWith(t *testing.T, recording, transcript stubAPIResponse) (*m
 	api.Respond(pastMeetingPath, pastMeetingBody)
 	api.RespondStatus(resourcesPath, recording.Status, recording.Body)
 	api.RespondStatus(resourcesPath, transcript.Status, transcript.Body)
+	respondNoPastMeetingMaterials(api)
 
 	res, out, err := handleGetPastMeeting(context.Background(), stubCallToolRequest(), GetPastMeetingArgs{UID: "past-1"})
 	if err != nil {

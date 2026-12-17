@@ -202,10 +202,10 @@ var defaultTools = []string{
 	"search_past_meeting_participants",
 	"get_past_meeting_participant",
 	"search_past_meeting_summaries",
-	"get_past_meeting_summary",
 	"search_past_meetings",
 	"get_past_meeting",
 	"search_meeting_attachments",
+	"read_meeting_material",
 	// "list_membership_actions", // TODO: uncomment when guided onboarding flow is ready.
 	"list_discord_roles",
 	"find_discord_role",
@@ -1211,9 +1211,6 @@ func newServerWithSuites(cfg Config, serviceName string, callerToken *auth.Token
 	if enabledTools["search_past_meeting_summaries"] && canRead {
 		tools.RegisterSearchPastMeetingSummaries(server)
 	}
-	if enabledTools["get_past_meeting_summary"] && canRead {
-		tools.RegisterGetPastMeetingSummary(server)
-	}
 	if enabledTools["search_past_meetings"] && canRead {
 		tools.RegisterSearchPastMeetings(server, cfg.CommitteesAsGroups)
 	}
@@ -1222,6 +1219,9 @@ func newServerWithSuites(cfg Config, serviceName string, callerToken *auth.Token
 	}
 	if enabledTools["search_meeting_attachments"] && canRead {
 		tools.RegisterSearchMeetingAttachments(server)
+	}
+	if enabledTools["read_meeting_material"] && canRead {
+		tools.RegisterReadMeetingMaterial(server)
 	}
 	if enabledTools["search_b2b_orgs"] && canRead {
 		tools.RegisterSearchB2bOrgs(server)

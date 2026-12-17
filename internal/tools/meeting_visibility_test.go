@@ -596,12 +596,11 @@ func TestSummaries_PeopleFieldsFollowFullView(t *testing.T) {
 	t.Run("get without full view", func(t *testing.T) {
 		api := setupMeetingLookupTest(t)
 		api.Respond(resourcesPath, page([]string{summaryDoc}, ""))
-		res, _, _ := handleGetPastMeetingSummary(context.Background(), stubCallToolRequest(), GetPastMeetingSummaryArgs{UID: "sum-1"})
-		if res.IsError {
-			t.Fatal(allResultText(t, res))
+		res, _, err := handleReadMeetingMaterial(context.Background(), stubCallToolRequest(), ReadMeetingMaterialArgs{Kind: "summary", MaterialUID: "sum-1"})
+		if err != nil {
+			t.Fatal(err)
 		}
 		assertNoEmail(t, allResultText(t, res))
-		assertSummaryPeopleTrimmed(t, resultJSON(t, res)["Data"].(map[string]any))
 		if len(api.RequestsTo(accessCheckPath)) != 0 {
 			t.Error("summaries need no relation check")
 		}

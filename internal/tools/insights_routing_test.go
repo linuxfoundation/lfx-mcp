@@ -60,6 +60,8 @@ func TestInsightsRoutingGuidanceContent(t *testing.T) {
 		"Anything the user asks of LFX Insights by name.",
 		// one source per figure; a difference named only as a concept
 		"Answer each figure from one source, and name it.",
+		`Name it in the answer itself, in the reader's words: "the LFX warehouse" or "LFX Insights".`,
+		"the source is the one note on how a figure was made that every answer carries, whatever the guidance below says about leaving tools out.",
 		"never work out a gap between two figures.",
 		"in the warehouse it includes its subprojects; in LFX Insights it is that one project",
 		"An organization in LFX Insights is a CDP organization",
@@ -76,7 +78,8 @@ func TestInsightsRoutingGuidanceContent(t *testing.T) {
 // TestInsightsRoutingNeverReconciles holds the decision that
 // TestGuidanceNamesNoOtherSurface pins for the documents themselves: the
 // routing names LFX Insights as a source to answer from, never as a figure
-// to compare with or explain away, and never as a second try.
+// to explain away or a second try. Both sources' figures stand together only
+// when the reader asks for both, each labelled.
 func TestInsightsRoutingNeverReconciles(t *testing.T) {
 	text := strings.ToLower(flattened(insightsRoutingGuidance))
 	for _, banned := range []string{"reconcil", "compare", "cross-check", "check against", "should match", "explain the difference", "fallback"} {
@@ -86,6 +89,9 @@ func TestInsightsRoutingNeverReconciles(t *testing.T) {
 	}
 	if !strings.Contains(text, "never work out a gap between two figures") {
 		t.Error("Insights routing guidance must forbid working out a gap between the two sources' figures")
+	}
+	if !strings.Contains(text, "set a warehouse figure beside an lfx insights figure only when the reader asks for both: then label each with its source and window") {
+		t.Error("Insights routing guidance must put the two sources' figures together only when the reader asks for both, each labelled with its source and window")
 	}
 }
 

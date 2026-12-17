@@ -106,7 +106,11 @@ func renderTranscriptPage(p *transcriptPage) string {
 	shown := len(p.Turns)
 	fmt.Fprintf(&b, "Transcript: turns %d-%d of %d; %s", p.Offset, p.Offset+shown, p.TotalTurns, endOrNext(p.NextOffset))
 	if len(p.Speakers) > 0 {
-		b.WriteString("; speakers: " + strings.Join(p.Speakers, ", "))
+		speakers := make([]string, 0, len(p.Speakers))
+		for _, s := range p.Speakers {
+			speakers = append(speakers, oneLine(s))
+		}
+		b.WriteString("; speakers: " + strings.Join(speakers, ", "))
 	}
 	if p.Truncated {
 		b.WriteString("; the transcript file was cut at the service's size limit")
@@ -114,7 +118,7 @@ func renderTranscriptPage(p *transcriptPage) string {
 	b.WriteString("\n")
 	for _, t := range p.Turns {
 		// One line per turn: a speaker name never breaks it.
-		t.Speaker = strings.Join(strings.Fields(t.Speaker), " ")
+		t.Speaker = oneLine(t.Speaker)
 		if t.Speaker == "" {
 			fmt.Fprintf(&b, "\n[%s] %s", t.Offset, t.Text)
 			continue
@@ -128,9 +132,9 @@ func renderTranscriptPage(p *transcriptPage) string {
 // and the text.
 func renderAttachmentTextPage(p *attachmentTextPage) string {
 	var b strings.Builder
-	fmt.Fprintf(&b, "File: %s", p.Name)
-	if p.FileContentType != "" {
-		b.WriteString(" (" + p.FileContentType + ")")
+	fmt.Fprintf(&b, "File: %s", oneLine(p.Name))
+	if ct := oneLine(p.FileContentType); ct != "" {
+		b.WriteString(" (" + ct + ")")
 	}
 	if p.PageCount != nil {
 		fmt.Fprintf(&b, "; %d pages or slides", *p.PageCount)
@@ -143,4 +147,10 @@ func renderAttachmentTextPage(p *attachmentTextPage) string {
 	b.WriteString("\n\n")
 	b.WriteString(p.Text)
 	return b.String()
+}
+
+// oneLine collapses s's whitespace, line breaks included, to single spaces,
+// so a name from a record never breaks a header or a turn line.
+func oneLine(s string) string {
+	return strings.Join(strings.Fields(s), " ")
 }

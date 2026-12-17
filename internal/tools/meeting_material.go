@@ -8,6 +8,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/http"
 	"regexp"
 	"strings"
 
@@ -243,14 +244,14 @@ const (
 )
 
 // materialUIDPattern is the form of every material uid: a UUID, or a past
-// meeting's meeting_and_occurrence_id (digits and a hyphen).
-var materialUIDPattern = regexp.MustCompile(`^[A-Za-z0-9_:.-]{1,128}$`)
+// meeting's meeting_and_occurrence_id (digits and a hyphen). It goes into a
+// URL path segment, and admits no character a path or a query gives meaning
+// to.
+var materialUIDPattern = regexp.MustCompile(`^[A-Za-z0-9_-]{1,128}$`)
 
-// validMaterialUID reports whether uid has a material uid's form. It goes
-// into a URL path segment, so "." and "..", which a gateway would resolve as
-// path steps, are refused too.
+// validMaterialUID reports whether uid has a material uid's form.
 func validMaterialUID(uid string) bool {
-	return uid != "." && uid != ".." && materialUIDPattern.MatchString(uid)
+	return materialUIDPattern.MatchString(uid)
 }
 
 // materialNotVisibleText is what read_meeting_material says when the summary
@@ -348,6 +349,11 @@ func materialErrorText(kind, uid string, err error) string {
 		return "Error: " + materialNotVisibleText(kind, uid)
 	case errors.Is(err, errSummaryEmpty):
 		return "Error: this summary has no text: it was deleted or is empty."
+	case errors.As(err, &readErr) && kind == materialKindTranscript && readErr.Status == http.StatusNotFound:
+		// The transcript's uid reaches the meeting service with no index
+		// lookup first, so its 404 gets the shared text: it cannot tell a
+		// past meeting that does not exist from one the caller may not see.
+		return "Error: " + accessDeniedMessage
 	case errors.As(err, &readErr):
 		return "Error: " + readErr.Text()
 	default:

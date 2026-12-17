@@ -127,9 +127,9 @@ var nonPeopleTools = []string{
 	"list_email_templates", "list_discord_roles", "find_discord_role",
 	// The caller's own profile.
 	"user_info",
-	// Returns a material's text only: the meeting service and the query
-	// service decide who may read it, as LFX Self Serve shows it, and no
-	// record's people fields are returned.
+	// Returns text only, not records: the meeting service and the query
+	// service decide who may read it, as LFX Self Serve shows it. Transcript
+	// lines carry speaker names as the meeting service returns them.
 	"read_meeting_material",
 	// count_lfx_resources has its own gate (peopleCountGate).
 	"count_lfx_resources",

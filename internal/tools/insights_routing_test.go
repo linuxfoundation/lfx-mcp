@@ -14,7 +14,10 @@ import (
 // (api/docs/arch/adr/0028-insights-data-in-the-lfx-mcp.md): each question
 // has one source, chosen by what it is about, with no fallback from one to
 // the other; Insights is the only source for callers who are not staff; an
-// answer names its source, and names a difference in concept only when asked.
+// answer names its source, sets both sources' figures together only when asked
+// for both, each labelled with its source and window, names a difference in
+// concept only then or when asked why the sources differ, and never works out
+// a gap between them.
 
 func flattened(text string) string {
 	return strings.Join(strings.Fields(text), " ")
@@ -90,8 +93,8 @@ func TestInsightsRoutingNeverReconciles(t *testing.T) {
 	if !strings.Contains(text, "never work out a gap between two figures") {
 		t.Error("Insights routing guidance must forbid working out a gap between the two sources' figures")
 	}
-	if !strings.Contains(text, "set a warehouse figure beside an lfx insights figure only when the reader asks for both: then label each with its source and window") {
-		t.Error("Insights routing guidance must put the two sources' figures together only when the reader asks for both, each labelled with its source and window")
+	if !strings.Contains(text, "set a warehouse figure beside an lfx insights figure only when the reader asks for both: then label each with its source and window, and name the differences in concept below.") {
+		t.Error("Insights routing guidance must put the two sources' figures together only when the reader asks for both, each labelled with its source and window, with the differences in concept")
 	}
 }
 

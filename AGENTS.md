@@ -612,8 +612,7 @@ its shape depends on `count_only`, so its `Out` is `any` and it publishes no
 value as its JSON text, with the same `warnings` key.
 
 Lookups by UID that go through the query service (`get_meeting`,
-`get_meeting_registrant`, `get_past_meeting_participant`,
-`get_past_meeting_summary`) cannot tell a missing record from one the caller
+`get_meeting_registrant`, `get_past_meeting_participant`) cannot tell a missing record from one the caller
 may not view either. On an empty answer they return the shared
 `lookupNotVisibleMessage`, never a bare "not found": no such record is
 visible to the caller, it may not exist or may not be shared with them, and
@@ -624,7 +623,25 @@ which reads the meeting service) reports that service's 404 through
 [Upstream HTTP status](#upstream-http-status)).
 `get_past_meeting` reads its recording and transcript from the query service;
 when either is absent it adds a note saying none is visible to the caller,
-next to its existing fetch-failure warnings.
+next to its existing fetch-failure warnings. It then lists the past meeting's
+materials (`meeting_material.go`): its summary, its own attachments and the
+series' attachments that apply to it (series-wide, or of its occurrence),
+read one after another as the caller, up to 50 records per source, with a
+warning when a source fails or has more. A missing summary or attachment adds
+no note: an absent item is simply not listed. Attachment records are dropped
+and trimmed as `search_meeting_attachments` drops and trims them.
+
+`read_meeting_material` returns a material's text and nothing of its record.
+The transcript and file text are read and paged by the meeting service
+(`GetItxPastMeetingTranscript`, `GetItxPastMeetingAttachmentText`,
+`GetItxMeetingAttachmentText`), which checks access and pages; the tool passes
+`offset` and `limit` through and never pages or extracts text itself. A
+failure the service explains (no transcript, a file type it cannot read, a
+file no longer stored, try again) is shown with the service's own message.
+The summary is read whole from the query service by its lookup tag; an
+attachment is first found in the query service by its uid tag, which gives
+its parent and so the route to call. Nothing is read when the caller cannot
+see the record.
 
 ### Tool Annotations
 

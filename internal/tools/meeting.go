@@ -220,18 +220,6 @@ func RegisterSearchPastMeetingSummaries(server *mcp.Server) {
 	}, handleSearchPastMeetingSummaries)
 }
 
-// RegisterGetPastMeetingSummary registers the get_past_meeting_summary tool with the MCP server.
-func RegisterGetPastMeetingSummary(server *mcp.Server) {
-	mcp.AddTool(server, &mcp.Tool{
-		Name:        "get_past_meeting_summary",
-		Description: "Get an LFX past meeting summary by its UID using the query service. A non-empty edited_content supersedes the generated content; present it.",
-		Annotations: &mcp.ToolAnnotations{
-			Title:        "Get Past Meeting Summary",
-			ReadOnlyHint: true,
-		},
-	}, handleGetPastMeetingSummary)
-}
-
 // RegisterSearchPastMeetings registers the search_past_meetings tool with the MCP server.
 // When asGroups is true, the tool description uses group-oriented language and
 // the committee_uid parameter is renamed to group_uid; otherwise the standard
@@ -262,7 +250,7 @@ func RegisterSearchPastMeetings(server *mcp.Server, asGroups bool) {
 func RegisterGetPastMeeting(server *mcp.Server) {
 	mcp.AddTool(server, &mcp.Tool{
 		Name:        "get_past_meeting",
-		Description: "Get an LFX past meeting by its UID, including nested recording and transcript sub-objects (with links) when available. The recording or transcript is omitted if absent or inaccessible to the caller.",
+		Description: "Get an LFX past meeting by its UID, including nested recording and transcript sub-objects (with links) and a materials list (its AI summary and attachments, each with the kind and material_uid read_meeting_material takes). Read the transcript with kind transcript and this UID. Anything absent or inaccessible to the caller is omitted.",
 		Annotations: &mcp.ToolAnnotations{
 			Title:        "Get Past Meeting",
 			ReadOnlyHint: true,
@@ -378,11 +366,6 @@ type SearchPastMeetingSummariesArgs struct {
 	Sort          string `json:"sort,omitempty" jsonschema:"Sort order: name_asc (default), name_desc, updated_asc, updated_desc"`
 	PageSize      int    `json:"page_size,omitempty" jsonschema:"Number of results per page (default 10, max 100)"`
 	PageToken     string `json:"page_token,omitempty" jsonschema:"Opaque pagination token from a previous search response"`
-}
-
-// GetPastMeetingSummaryArgs defines the input parameters for the get_past_meeting_summary tool.
-type GetPastMeetingSummaryArgs struct {
-	UID string `json:"uid" jsonschema:"The UID of the past meeting summary to retrieve"`
 }
 
 // handleSearchMeetings implements the search_meetings tool logic.
@@ -911,11 +894,6 @@ func handleSearchPastMeetingSummaries(ctx context.Context, req *mcp.CallToolRequ
 	}, out, nil
 }
 
-// handleGetPastMeetingSummary implements the get_past_meeting_summary tool logic.
-func handleGetPastMeetingSummary(ctx context.Context, req *mcp.CallToolRequest, args GetPastMeetingSummaryArgs) (*mcp.CallToolResult, any, error) {
-	return handleGetPastMeetingResource(ctx, req, pastMeetingSummaryResourceType, "past meeting summary", args.UID, resourceLookup{tagPrefix: pastMeetingSummaryIDTagPrefix})
-}
-
 // handleGetPastMeetingResource is a shared implementation for getting a past meeting resource by UID.
 func handleGetPastMeetingResource(ctx context.Context, req *mcp.CallToolRequest, resourceType, resourceLabel, uid string, lookup resourceLookup) (*mcp.CallToolResult, any, error) {
 	logger := newToolLogger(ctx, req)
@@ -1256,6 +1234,9 @@ type pastMeetingGetResult struct {
 	Meeting    *meetingservice.ITXPastZoomMeeting `json:"meeting"`
 	Recording  *querysvc.Resource                 `json:"recording,omitempty"`
 	Transcript *querysvc.Resource                 `json:"transcript,omitempty"`
+	// Materials lists the past meeting's AI summary and attachments, each
+	// with what read_meeting_material takes; absent when none is visible.
+	Materials []meetingMaterial `json:"materials,omitempty"`
 }
 
 // fetchPastMeetingChildResource fetches a single child resource (recording or
@@ -1374,6 +1355,18 @@ func handleGetPastMeeting(ctx context.Context, req *mcp.CallToolRequest, args Ge
 	default:
 		out.Transcript = transcript
 	}
+
+	// The summary and the attachments, after the recording and transcript.
+	var meetingID, occurrenceID string
+	if meeting.MeetingID != nil {
+		meetingID = *meeting.MeetingID
+	}
+	if meeting.OccurrenceID != nil {
+		occurrenceID = *meeting.OccurrenceID
+	}
+	materials, materialWarnings := fetchPastMeetingMaterials(ctx, args.UID, meetingID, occurrenceID)
+	out.Materials = materials
+	warnings = append(warnings, materialWarnings...)
 
 	// No screen renders the host or editors of a recording or transcript.
 	if !HasFullView(ctx) {

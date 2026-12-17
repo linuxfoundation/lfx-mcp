@@ -103,11 +103,11 @@ func TestGetMeeting_LooksUpByMeetingIDTag(t *testing.T) {
 	}
 }
 
-func TestGetPastMeetingSummary_LooksUpBySummaryIDTag(t *testing.T) {
+func TestReadMeetingMaterial_SummaryLooksUpBySummaryIDTag(t *testing.T) {
 	api := setupMeetingLookupTest(t)
 	api.Respond(resourcesPath, singleResourcePage("v1_past_meeting_summary", "summary-1", `{"id": "summary-1", "content": "notes"}`))
 
-	res, _, err := handleGetPastMeetingSummary(context.Background(), stubCallToolRequest(), GetPastMeetingSummaryArgs{UID: "summary-1"})
+	res, _, err := handleReadMeetingMaterial(context.Background(), stubCallToolRequest(), ReadMeetingMaterialArgs{Kind: "summary", MaterialUID: "summary-1"})
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}

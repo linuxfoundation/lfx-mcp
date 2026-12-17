@@ -92,7 +92,6 @@ func TestPastMeetingSummaryDescriptionsPreferEditedContent(t *testing.T) {
 		register func(*mcp.Server)
 	}{
 		{toolName: "search_past_meeting_summaries", register: RegisterSearchPastMeetingSummaries},
-		{toolName: "get_past_meeting_summary", register: RegisterGetPastMeetingSummary},
 	} {
 		t.Run(tc.toolName, func(t *testing.T) {
 			tool := listRegisteredTool(t, tc.toolName, tc.register)

@@ -8,8 +8,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"regexp"
 	"strings"
-	"unicode"
 
 	querysvc "github.com/linuxfoundation/lfx-v2-query-service/gen/query_svc"
 	"github.com/modelcontextprotocol/go-sdk/auth"
@@ -242,14 +242,15 @@ const (
 	materialOffsetRefusal  = "Error: offset and limit must not be negative."
 )
 
-// validMaterialUID reports whether uid can name a material: it goes into a
-// URL path segment, so "." and ".." (which a gateway would resolve as path
-// steps) and control characters are refused.
+// materialUIDPattern is the form of every material uid: a UUID, or a past
+// meeting's meeting_and_occurrence_id (digits and a hyphen).
+var materialUIDPattern = regexp.MustCompile(`^[A-Za-z0-9_:.-]{1,128}$`)
+
+// validMaterialUID reports whether uid has a material uid's form. It goes
+// into a URL path segment, so "." and "..", which a gateway would resolve as
+// path steps, are refused too.
 func validMaterialUID(uid string) bool {
-	if uid == "." || uid == ".." {
-		return false
-	}
-	return !strings.ContainsFunc(uid, unicode.IsControl)
+	return uid != "." && uid != ".." && materialUIDPattern.MatchString(uid)
 }
 
 // materialNotVisibleText is what read_meeting_material says when the summary
@@ -366,6 +367,9 @@ func readSummaryMaterial(ctx context.Context, uid string) (string, error) {
 		return "", errMaterialNotVisible
 	}
 	data, _ := result.Resources[0].Data.(map[string]any)
+	if materialState(data) == materialStateDeleted {
+		return "", errSummaryEmpty
+	}
 	content := strings.TrimSpace(stringField(data, "edited_content"))
 	if content == "" {
 		content = strings.TrimSpace(stringField(data, "content"))

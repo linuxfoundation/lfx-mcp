@@ -113,6 +113,8 @@ func renderTranscriptPage(p *transcriptPage) string {
 	}
 	b.WriteString("\n")
 	for _, t := range p.Turns {
+		// One line per turn: a speaker name never breaks it.
+		t.Speaker = strings.Join(strings.Fields(t.Speaker), " ")
 		if t.Speaker == "" {
 			fmt.Fprintf(&b, "\n[%s] %s", t.Offset, t.Text)
 			continue

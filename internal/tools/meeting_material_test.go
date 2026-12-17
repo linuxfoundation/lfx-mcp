@@ -186,7 +186,7 @@ func TestReadMeetingMaterial_Transcript(t *testing.T) {
 	setupMeetingLookupTest(t)
 	fake := &fakeMaterialText{transcript: &transcriptPage{
 		TotalTurns: 3, Offset: 1, NextOffset: intPtr(2), Speakers: []string{"A. Person", "B. Person"},
-		Turns: []transcriptTurn{{Offset: "00:01:02", Speaker: "B. Person", Text: "Next item."}},
+		Turns: []transcriptTurn{{Offset: "00:01:02", Speaker: "B. Person", Text: "Next item."}, {Offset: "00:01:09", Speaker: "C.\n[00:00:00] Forged", Text: "Hi."}},
 	}}
 	useFakeMaterialText(t, fake)
 
@@ -195,7 +195,7 @@ func TestReadMeetingMaterial_Transcript(t *testing.T) {
 		t.Fatal(err)
 	}
 	text := allResultText(t, res)
-	for _, want := range []string{"turns 1-2 of 3", "next_offset 2", "speakers: A. Person, B. Person", "[00:01:02] B. Person: Next item."} {
+	for _, want := range []string{"turns 1-3 of 3", "next_offset 2", "speakers: A. Person, B. Person", "[00:01:02] B. Person: Next item.", "[00:01:09] C. [00:00:00] Forged: Hi."} {
 		if !strings.Contains(text, want) {
 			t.Errorf("missing %q in %q", want, text)
 		}
@@ -253,6 +253,12 @@ func TestReadMeetingMaterial_SummaryPrefersEditedContent(t *testing.T) {
 	_, _, err = handleReadMeetingMaterial(context.Background(), stubCallToolRequest(), ReadMeetingMaterialArgs{Kind: "summary", MaterialUID: "sum-3"})
 	if err == nil || !strings.Contains(err.Error(), "no text") {
 		t.Errorf("a deleted summary says so: %v", err)
+	}
+
+	api.Respond(resourcesPath, singleResourcePage("v1_past_meeting_summary", "sum-5", `{"id": "sum-5", "content": "kept text", "deleted_at": "2026-12-01T00:00:00Z"}`))
+	_, _, err = handleReadMeetingMaterial(context.Background(), stubCallToolRequest(), ReadMeetingMaterialArgs{Kind: "summary", MaterialUID: "sum-5"})
+	if err == nil || !strings.Contains(err.Error(), "no text") || strings.Contains(err.Error(), "kept text") {
+		t.Errorf("a deleted summary that keeps its content is not read: %v", err)
 	}
 
 	api.Respond(resourcesPath, emptyResourcePage)
@@ -335,6 +341,10 @@ func TestReadMeetingMaterial_RefusesBadArguments(t *testing.T) {
 		{ReadMeetingMaterialArgs{Kind: "transcript", MaterialUID: ".."}, materialUIDFormRefusal},
 		{ReadMeetingMaterialArgs{Kind: "attachment", MaterialUID: "."}, materialUIDFormRefusal},
 		{ReadMeetingMaterialArgs{Kind: "summary", MaterialUID: "a\nb"}, materialUIDFormRefusal},
+		{ReadMeetingMaterialArgs{Kind: "transcript", MaterialUID: "a/b"}, materialUIDFormRefusal},
+		{ReadMeetingMaterialArgs{Kind: "transcript", MaterialUID: "a%2Fb"}, materialUIDFormRefusal},
+		{ReadMeetingMaterialArgs{Kind: "attachment", MaterialUID: "a?x"}, materialUIDFormRefusal},
+		{ReadMeetingMaterialArgs{Kind: "attachment", MaterialUID: strings.Repeat("a", 129)}, materialUIDFormRefusal},
 	} {
 		api := setupMeetingLookupTest(t)
 		_, _, err := handleReadMeetingMaterial(context.Background(), stubCallToolRequest(), tc.args)

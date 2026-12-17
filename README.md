@@ -10,6 +10,7 @@ A [Model Context Protocol](https://modelcontextprotocol.io/) (MCP) server that c
 - **Track project meetings** — Find upcoming meetings, registrants, past participants, and AI-generated summaries
 - **Query membership** — Search project memberships by tier, status, organization, and more; get and manage key contacts
 - **Analyze data with LFX Lens** — Compare and report on project activities and contributions over time
+- **Read LFX Insights metrics** — Project and collection health from the LFX Insights API, as the signed-in user (on trial; see [LFX Insights](#lfx-insights))
 - ... and more!
 
 ## Connecting to the LFX MCP Server
@@ -267,7 +268,7 @@ Notes:
 
 #### LFX Insights tools with a personal access token (local development only)
 
-In HTTP mode the Insights tools exchange the signed-in user's MCP token for an Insights token. Stdio mode has no signed-in user, and dev and staging have no Insights API, so for local development the server can send your own Insights personal access token (`lfi_...`, from LFX Developer Settings) to the prod Insights API instead:
+In HTTP mode the Insights tools exchange the signed-in user's MCP token for an Insights token. Stdio mode has no signed-in user, and dev and staging have no Insights API, so for local development the server can send your own Insights personal access token (`lfi_...`) to the prod Insights API instead. Create the token in [LFX Self-Serve Developer Settings](https://app.lfx.dev/settings) for the **Insights** audience; only a key contact of an organization with an active LFX membership can create one ([Insights authentication](https://insights.linuxfoundation.org/docs/api/authentication)).
 
 ```bash
 LFXMCP_INSIGHTS_TOKEN="lfi_..." \
@@ -314,6 +315,8 @@ https://mcp.lfx.dev/mcp?suites=insights-tools
 - **Local (stdio) mode:** set `-suites`/`LFXMCP_SUITES` to the same comma-separated names.
 - **Clients that can't change the URL:** send the `X-LFX-MCP-Suites` header, with the same
   comma-separated names.
+- **Other clients** (Goose, OpenCode, Zed, Visual Studio Code, Cursor, ChatGPT, mcp-remote, MCP
+  Inspector): use the suite's URL wherever their section above uses `https://mcp.lfx.dev/mcp`.
 - **LF enterprise Claude organization:** the provisioned **LFX** connector uses the plain URL.
   Where adding custom connectors is turned off for members, an organization admin can add a
   connector with a suite's URL.
@@ -465,7 +468,13 @@ These tools are listed only when the deployment sets `insights_api_url`/`LFXMCP_
 
 Which source answers which question follows [ADR-0028](https://github.com/linuxfoundation/insights/blob/main/api/docs/arch/adr/0028-insights-data-in-the-lfx-mcp.md): each question has one source, chosen by what it is about. For LF staff, the warehouse tools (standard metrics, semantic layer, `query_lfx_lens`) answer activity on LF projects and foundations, memberships, Salesforce accounts, events, training and meetings. The Insights tools answer collections, one project's health score, badges, security, packages, development metrics such as pull requests and review times, contributor retention, the OSS Index, projects outside the LF, and anything asked of Insights by name. For everyone else the Insights tools are the only source. For a foundation, Insights uses its curated collection: the project with the foundation's slug holds only the foundation's own repositories. Answers name their source and window, and explain a difference between the sources only when asked, as a difference in concept: a collection is not a foundation, and an organization in Insights is a CDP organization, not a Salesforce account. Staff read this routing at the top of the guidance tools whenever `query_lfx_insights` is listed in the same connection; without it, the guidance is unchanged.
 
-When `query_lfx_insights` is called with a project slug Insights does not know, it returns the close project slugs Insights suggests, with their names. It never retries on its own: the caller picks a slug and calls again.
+Projects and collections are named by their Insights slug, which can differ from the project's name: Kubernetes is `k8s`, as in `/projects/k8s`. The server matches projects by slug only and translates no LFX project name or ID into a slug; to find a slug, search the Insights `/projects` endpoint by name (`search`). Metric endpoints answer a slug Insights does not know with zero counts or null fields, not an error, so confirm a slug before reading its metrics. Only the project lookup, `/projects/{slug}`, reports an unknown slug: `query_lfx_insights` then returns the close project slugs Insights suggests, with their names. It never retries on its own: the caller picks a slug and calls again.
+
+- **Deployment:** an HTTP server also needs `insights_api_audience`/`LFXMCP_INSIGHTS_API_AUDIENCE`, the audience it exchanges the user's token for; without it the tools are not listed.
+- **Periods** are whole UTC days: `start_date` is inclusive and `end_date` exclusive (the day after the last day counted). Without them the period is the 12 months before today; today is left out because its data is still arriving.
+- **Organization endpoints** need an LFX membership (the [premium tier](https://insights.linuxfoundation.org/docs/api/authentication#what-determines-your-rate-limit)). Without one, the tool says so instead of returning data.
+- **Rate limit:** Insights limits each user per second, and the limit is shared with that user's own Insights API tokens. Make calls one at a time; when the limit is hit, the tool says how long to wait.
+- **Size:** a response over 64 KiB is cut, and the result says so with ways to narrow the query. The server reads at most 8 MiB of any Insights reply.
 
 ### B2B Organizations
 

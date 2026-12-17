@@ -8,6 +8,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/http"
 	"strings"
 )
 
@@ -70,13 +71,18 @@ func (e *materialReadError) Error() string {
 	return fmt.Sprintf("meeting service answered %d: %s", e.Status, e.Message)
 }
 
-// Text is what the caller is told. A 503 always says the read can be retried.
+// Text is what the caller is told: the service's own message where it gave
+// one. A 401 is the shared unauthorized message, as for every upstream call;
+// a 403 or a 404 with no message (a gateway refusal) is the shared access
+// message; a 503 with none says the read can be retried.
 func (e *materialReadError) Text() string {
 	msg := strings.TrimSpace(e.Message)
 	switch {
-	case e.Status == 403:
-		return "you do not have access to this material in LFX."
-	case msg == "" && e.Status == 503:
+	case e.Status == http.StatusUnauthorized:
+		return unauthorizedMessage
+	case msg == "" && (e.Status == http.StatusForbidden || e.Status == http.StatusNotFound):
+		return accessDeniedMessage
+	case msg == "" && e.Status == http.StatusServiceUnavailable:
 		return "the material could not be retrieved; please retry."
 	case msg == "":
 		return fmt.Sprintf("the meeting service could not read this material (HTTP %d).", e.Status)

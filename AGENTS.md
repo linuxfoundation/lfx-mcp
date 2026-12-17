@@ -632,10 +632,14 @@ no note: an absent item is simply not listed. Attachment records are dropped
 and trimmed as `search_meeting_attachments` drops and trims them.
 
 `read_meeting_material` returns a material's text and nothing of its record.
-The transcript and file text are read and paged by the meeting service
-(`GetItxPastMeetingTranscript`, `GetItxPastMeetingAttachmentText`,
-`GetItxMeetingAttachmentText`), which checks access and pages; the tool passes
-`offset` and `limit` through and never pages or extracts text itself. A
+The transcript and file text are read and paged by the meeting service's
+text routes (`/itx/past_meetings/{id}/transcript`, and
+`/attachments/{attachment_id}/text` under a past meeting or a meeting), which
+check access and page; the tool passes `offset` and `limit` through and never
+pages or extracts text itself. `lfxv2.MeetingTextClient` calls them, written
+by hand like the access-check client so that they need no newer
+meeting-service module than the other meeting tools, through the same
+token-adding HTTP client as the generated clients. A
 failure the service explains (no transcript, a file type it cannot read, a
 file no longer stored, try again) is shown with the service's own message.
 The summary is read whole from the query service by its lookup tag; an

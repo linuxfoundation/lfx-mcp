@@ -6,6 +6,7 @@ package tools
 import (
 	"context"
 	"net/http"
+	"reflect"
 	"strings"
 	"testing"
 )
@@ -210,7 +211,10 @@ func TestReadMeetingMaterial_ServiceErrors(t *testing.T) {
 		{404, "no transcript for this past meeting", "no transcript for this past meeting"},
 		{410, "transcript is no longer available from the recording provider", "no longer available"},
 		{503, "", "please retry"},
-		{403, "Forbidden", "you do not have access"},
+		{429, "too many requests; please try again shortly", "too many requests"},
+		{403, "", "may not have enough access"},
+		{404, "", "may not have enough access"},
+		{401, "", "Unauthorized (HTTP 401)"},
 	} {
 		setupMeetingLookupTest(t)
 		useFakeMaterialText(t, &fakeMaterialText{err: &materialReadError{Status: tc.status, Message: tc.msg}})
@@ -332,5 +336,84 @@ func TestReadMeetingMaterial_RefusesBadArguments(t *testing.T) {
 		if len(api.Requests()) != 0 {
 			t.Errorf("%+v: no upstream call expected", tc.args)
 		}
+	}
+}
+
+// The real text client reaches the meeting service's routes with the
+// caller's exchanged token, passes offset and limit through, and renders the
+// service's page; a status answer keeps the service's message.
+func TestReadMeetingMaterial_ThroughMeetingServiceRoutes(t *testing.T) {
+	t.Run("transcript", func(t *testing.T) {
+		api := setupMeetingLookupTest(t)
+		api.Respond("/itx/past_meetings/m-1-1700/transcript", `{"meeting_and_occurrence_id": "m-1-1700", "total_turns": 2, "offset": 0, "next_offset": 1, "speakers": ["A. Person"], "turns": [{"session": 0, "offset": "00:00:05", "speaker": "A. Person", "text": "Welcome."}]}`)
+
+		res, _, err := handleReadMeetingMaterial(context.Background(), stubCallToolRequest(), ReadMeetingMaterialArgs{Kind: "transcript", MaterialUID: "m-1-1700", Limit: 1})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if text := allResultText(t, res); !strings.Contains(text, "turns 0-1 of 2; next_offset 1") || !strings.Contains(text, "[00:00:05] A. Person: Welcome.") {
+			t.Errorf("rendering: %q", text)
+		}
+		r := api.LastRequest()
+		assertExchangedAuth(t, r)
+		if r.Query.Get("offset") != "0" || r.Query.Get("limit") != "1" || r.Query.Get("v") != "1" {
+			t.Errorf("query: %v", r.Query)
+		}
+	})
+	t.Run("past meeting attachment", func(t *testing.T) {
+		api := setupMeetingLookupTest(t)
+		api.Respond(resourcesPath, singleResourcePage("v1_past_meeting_attachment", "pa-1", `{"uid": "pa-1", "meeting_and_occurrence_id": "m-1-1700"}`))
+		api.Respond("/itx/past_meetings/m-1-1700/attachments/pa-1/text", `{"attachment_id": "pa-1", "name": "Minutes.pdf", "total_chars": 4, "offset": 0, "text": "[page 1]"}`)
+
+		res, _, err := handleReadMeetingMaterial(context.Background(), stubCallToolRequest(), ReadMeetingMaterialArgs{Kind: "attachment", MaterialUID: "pa-1"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if text := allResultText(t, res); !strings.Contains(text, "File: Minutes.pdf") || !strings.Contains(text, "[page 1]") {
+			t.Errorf("rendering: %q", text)
+		}
+		r := api.LastRequest()
+		assertExchangedAuth(t, r)
+		if _, ok := r.Query["limit"]; ok {
+			t.Errorf("no limit given, none sent: %v", r.Query)
+		}
+	})
+	t.Run("meeting attachment refused with the service's message", func(t *testing.T) {
+		api := setupMeetingLookupTest(t)
+		api.Respond(resourcesPath, emptyResourcePage)
+		api.Respond(resourcesPath, singleResourcePage("v1_meeting_attachment", "ma-1", `{"uid": "ma-1", "meeting_id": "m-1"}`))
+		api.RespondStatus("/itx/meetings/m-1/attachments/ma-1/text", http.StatusUnsupportedMediaType, `{"code": "415", "message": "this file type cannot be read as text"}`)
+
+		_, _, err := handleReadMeetingMaterial(context.Background(), stubCallToolRequest(), ReadMeetingMaterialArgs{Kind: "attachment", MaterialUID: "ma-1"})
+		if err == nil || err.Error() != "Error: this file type cannot be read as text" {
+			t.Errorf("got %v", err)
+		}
+	})
+}
+
+// read_meeting_material's name, title, read-only hint, required parameters,
+// the words its description must and must not carry, and its byte size under
+// the schema budget.
+func TestReadMeetingMaterial_Description(t *testing.T) {
+	tool := listRegisteredTool(t, "read_meeting_material", RegisterReadMeetingMaterial)
+	t.Logf("read_meeting_material description: %d UTF-8 bytes", len(tool.Description))
+	if n := len(tool.Description); n > schemaDescriptionBudget {
+		t.Errorf("description is %d bytes, budget %d", n, schemaDescriptionBudget)
+	}
+	if tool.Annotations == nil || !tool.Annotations.ReadOnlyHint || tool.Annotations.Title != "Read Meeting Material" {
+		t.Errorf("annotations must be read-only with the title, got %+v", tool.Annotations)
+	}
+	for _, want := range []string{"kind transcript, material_uid the past meeting's uid", "get_past_meeting", "what LFX Self Serve shows you", "next_offset as offset"} {
+		if !strings.Contains(tool.Description, want) {
+			t.Errorf("description missing %q", want)
+		}
+	}
+	for _, banned := range []string{"Insights", "staff", "committee", "group", "download"} {
+		if strings.Contains(tool.Description, banned) {
+			t.Errorf("description must not contain %q", banned)
+		}
+	}
+	if got := schemaRequired(t, tool); !reflect.DeepEqual(got, []string{"kind", "material_uid"}) {
+		t.Errorf("kind and material_uid are required, got %v", got)
 	}
 }

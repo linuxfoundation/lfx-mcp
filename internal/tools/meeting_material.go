@@ -207,11 +207,10 @@ func fetchPastMeetingMaterials(ctx context.Context, uid, meetingID, occurrenceID
 		return materials, warnings
 	}
 	materials = append(materials, attachmentMaterials(ctx, series, func(data map[string]any) (string, bool) {
-		occ := stringField(data, "occurrence_id")
-		switch {
-		case occ == "":
+		switch stringField(data, "occurrence_id") {
+		case "":
 			return attachmentScopeSeries, true
-		case occ == occurrenceID:
+		case occurrenceID:
 			return attachmentScopeOccurrence, true
 		default:
 			return "", false

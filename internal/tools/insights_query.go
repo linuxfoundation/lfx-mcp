@@ -35,19 +35,19 @@ const (
 	insightsEarliestDay = "2000-01-01"
 )
 
-const queryLFXInsightsDescription = `Run one GET endpoint of the LFX Insights API as the signed-in user and return its JSON. Find endpoints and their parameters with explore_lfx_insights first.
+const queryLFXInsightsDescription = `Run one GET endpoint of the LFX Insights API as the signed-in user and return its JSON. Find endpoints and parameters with explore_lfx_insights first.
 
-Which source: LF staff also see the LFX warehouse tools (query_lfx_standard_metrics, query_lfx_semantic_layer). When they are listed, they answer staff and internal questions first (memberships, foundations, Salesforce accounts, events, training); this API answers collections, Insights metrics such as the health score, projects as LFX Insights shows them, and what the warehouse tools cannot. Without them, this API is the only source. Say which concept an answer used: a collection is not a foundation, and an organization here is a CDP organization, not a Salesforce account.
+Which source: if query_lfx_semantic_layer or query_lfx_standard_metrics is listed, their guidance routes each question: read it BEFORE the first metrics call. They answer activity on LF projects and foundations (contributors, contributions, organizations, maintainers), memberships, accounts, events, training and meetings; this tool answers collections, a project's health score, badges, security, packages, development (PRs, issues, review times), retention, the OSS Index, non-LF projects, and anything asked of Insights by name. If neither is listed, this tool answers that activity too. For a foundation, use its curated collection (/collections/cncf): /projects/cncf is only the foundation's own repos, not the foundation. Organizations here are CDP organizations, not Salesforce accounts.
 
-path is the endpoint path with its parameters filled in, such as /projects/k8s/contributors/active-contributors or /projects. params holds query parameters, such as {"granularity": "monthly"}; a list sends a multi-value one, such as repos. A path or parameter the spec doesn't list is refused before any call.
+path: the endpoint path, parameters filled in, e.g. /projects/k8s/contributors/active-contributors. params: query parameters, e.g. {"granularity": "monthly"}; a list sends a multi-value one (repos). Paths or parameters the spec doesn't list are refused.
 
 Slugs can differ from names (Kubernetes is k8s). Metric endpoints answer an unknown slug with zeros or nulls, not an error: confirm it via /projects/{slug}, which suggests close slugs, or /projects with search.
 
-Endpoints with a period always get explicit whole UTC days: start_date is inclusive and end_date is exclusive, the day after the last day counted. Without them the period is the 12 months before today; today is left out because its data is still arriving. Weekly buckets run Sunday to Saturday.
+Periods are whole UTC days: start_date inclusive, end_date exclusive (the day after the last day counted). Default: the 12 months before today (today's data is still arriving). Weekly buckets run Sunday to Saturday.
 
-The result echoes the endpoint, its definition from the spec, the project or collection, the period and the parameters sent: state them with the answer, and take metric definitions from the definition. Responses over 64 KiB are cut: ask for a shorter period, a coarser granularity, fewer repos or a smaller pageSize.
+The result echoes the endpoint, its definition, the project or collection, the period and the parameters: state them with the answer, take definitions from it. Responses over 64 KiB are cut: narrow the period, granularity, repos or pageSize.
 
-Make calls one at a time: the rate limit is per user per second and shared with the user's own API tokens. Organization endpoints need an LFX membership (the premium tier).`
+Make calls one at a time: the per-user rate limit is shared with their own API tokens. Organization endpoints need an LFX membership (the premium tier).`
 
 // QueryLFXInsightsArgs defines the input for query_lfx_insights.
 type QueryLFXInsightsArgs struct {

@@ -250,7 +250,7 @@ func materialNotVisibleText(kind, uid string) string {
 func RegisterReadMeetingMaterial(server *mcp.Server) {
 	mcp.AddTool(server, &mcp.Tool{
 		Name:        "read_meeting_material",
-		Description: "Read one page of an LFX meeting material's text: a past meeting's transcript (kind transcript, material_uid the past meeting's uid), its AI summary, or a file attachment (PDF, Word, PowerPoint, text, Markdown, CSV), by the kind and material_uid that get_past_meeting or search_meeting_attachments list. Returns what LFX Self Serve shows you. For the next page pass next_offset as offset.",
+		Description: "Read one page of a past meeting's transcript (kind transcript, material_uid the past meeting's UID), AI summary or file attachment (PDF, Word, PowerPoint, text), by the kind and material_uid get_past_meeting or search_meeting_attachments list. Returns what LFX Self Serve shows you. For the next page pass next_offset as offset.",
 		Annotations: &mcp.ToolAnnotations{
 			Title:        "Read Meeting Material",
 			ReadOnlyHint: true,

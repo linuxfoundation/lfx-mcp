@@ -250,7 +250,7 @@ func RegisterSearchPastMeetings(server *mcp.Server, asGroups bool) {
 func RegisterGetPastMeeting(server *mcp.Server) {
 	mcp.AddTool(server, &mcp.Tool{
 		Name:        "get_past_meeting",
-		Description: "Get an LFX past meeting by its UID, including nested recording and transcript sub-objects (with links) and a materials list (its AI summary and attachments, each with the kind and material_uid read_meeting_material takes). Read the transcript with kind transcript and this UID. Anything absent or inaccessible to the caller is omitted.",
+		Description: "Get an LFX past meeting by its UID, with its recording and transcript (with links) and its materials: AI summary and attachments, each with the kind and material_uid read_meeting_material takes (the transcript: kind transcript, this UID). What is absent or inaccessible to you is omitted.",
 		Annotations: &mcp.ToolAnnotations{
 			Title:        "Get Past Meeting",
 			ReadOnlyHint: true,

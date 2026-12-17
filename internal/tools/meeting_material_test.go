@@ -403,7 +403,7 @@ func TestReadMeetingMaterial_Description(t *testing.T) {
 	if tool.Annotations == nil || !tool.Annotations.ReadOnlyHint || tool.Annotations.Title != "Read Meeting Material" {
 		t.Errorf("annotations must be read-only with the title, got %+v", tool.Annotations)
 	}
-	for _, want := range []string{"kind transcript, material_uid the past meeting's uid", "get_past_meeting", "what LFX Self Serve shows you", "next_offset as offset"} {
+	for _, want := range []string{"kind transcript, material_uid the past meeting's UID", "get_past_meeting", "what LFX Self Serve shows you", "next_offset as offset"} {
 		if !strings.Contains(tool.Description, want) {
 			t.Errorf("description missing %q", want)
 		}

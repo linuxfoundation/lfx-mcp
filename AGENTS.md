@@ -612,8 +612,8 @@ its shape depends on `count_only`, so its `Out` is `any` and it publishes no
 value as its JSON text, with the same `warnings` key.
 
 Lookups by UID that go through the query service (`get_meeting`,
-`get_meeting_registrant`, `get_past_meeting_participant`) cannot tell a missing record from one the caller
-may not view either. On an empty answer they return the shared
+`get_meeting_registrant`, `get_past_meeting_participant`) cannot tell a
+missing record from one the caller may not view either. On an empty answer they return the shared
 `lookupNotVisibleMessage`, never a bare "not found": no such record is
 visible to the caller, it may not exist or may not be shared with them, and
 they can check the UID or ask someone with access. A lookup that calls an

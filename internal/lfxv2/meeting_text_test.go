@@ -44,6 +44,9 @@ func TestMeetingTextClient_StatusAnswers(t *testing.T) {
 		{http.StatusGone, `{"code": "410", "message": "this file is no longer stored"}`, "this file is no longer stored"},
 		{http.StatusForbidden, `<html>denied</html>`, ""},
 		{http.StatusTooManyRequests, `{"message": " too many requests; please try again shortly "}`, "too many requests; please try again shortly"},
+		{http.StatusNotFound, `{"message": "no\u001b[31m readable\nfile"}`, "no [31m readable file"},
+		{http.StatusInternalServerError, `{"message": "` + strings.Repeat("é", 400) + `"}`, strings.Repeat("é", meetingTextMaxMessage) + "..."},
+		{http.StatusBadGateway, `{"message": "` + strings.Repeat("x", meetingTextMaxErrorBody) + `"}`, ""},
 	} {
 		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 			w.WriteHeader(tc.status)

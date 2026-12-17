@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"unicode"
 
 	querysvc "github.com/linuxfoundation/lfx-v2-query-service/gen/query_svc"
 	"github.com/modelcontextprotocol/go-sdk/auth"
@@ -120,7 +121,7 @@ func summaryMaterials(records []*querysvc.Resource) []meetingMaterial {
 			MaterialUID:      uid,
 			Name:             stringField(data, "summary_title"),
 			State:            state,
-			Readable:         state == materialStateAvailable,
+			Readable:         state == materialStateAvailable && (strings.TrimSpace(stringField(data, "edited_content")) != "" || strings.TrimSpace(stringField(data, "content")) != ""),
 			AwaitingApproval: boolField(data, "requires_approval") && !boolField(data, "approved"),
 		})
 	}
@@ -217,7 +218,9 @@ func fetchPastMeetingMaterials(ctx context.Context, uid, meetingID, occurrenceID
 		}
 	})...)
 	if more {
-		warnings = append(warnings, materialListTruncatedNote("series attachments"))
+		// The series is read whole and filtered here, so attachments of this
+		// occurrence may be among those not read.
+		warnings = append(warnings, "NOTE: the meeting series has more attachments than were read, so some series-wide or occurrence attachments may be missing here; use search_meeting_attachments to page through them.")
 	}
 	return materials, warnings
 }
@@ -233,10 +236,21 @@ type ReadMeetingMaterialArgs struct {
 
 // The tool errors of read_meeting_material. Each names the accepted form.
 const (
-	materialKindRefusal   = "Error: kind must be transcript, summary or attachment. Recordings and links are listed by get_past_meeting and cannot be read as text."
-	materialUIDRefusal    = "Error: material_uid is required."
-	materialOffsetRefusal = "Error: offset and limit must not be negative."
+	materialKindRefusal    = "Error: kind must be transcript, summary or attachment. Recordings and links are listed by get_past_meeting and cannot be read as text."
+	materialUIDRefusal     = "Error: material_uid is required."
+	materialUIDFormRefusal = "Error: material_uid must be a uid as get_past_meeting lists it."
+	materialOffsetRefusal  = "Error: offset and limit must not be negative."
 )
+
+// validMaterialUID reports whether uid can name a material: it goes into a
+// URL path segment, so "." and ".." (which a gateway would resolve as path
+// steps) and control characters are refused.
+func validMaterialUID(uid string) bool {
+	if uid == "." || uid == ".." {
+		return false
+	}
+	return !strings.ContainsFunc(uid, unicode.IsControl)
+}
 
 // materialNotVisibleText is what read_meeting_material says when the summary
 // or attachment named is not visible to the caller.
@@ -279,6 +293,9 @@ func handleReadMeetingMaterial(ctx context.Context, req *mcp.CallToolRequest, ar
 	uid := strings.TrimSpace(args.MaterialUID)
 	if uid == "" {
 		return nil, nil, toolError(materialUIDRefusal)
+	}
+	if !validMaterialUID(uid) {
+		return nil, nil, toolError(materialUIDFormRefusal)
 	}
 	if args.Offset < 0 || args.Limit < 0 {
 		return nil, nil, toolError(materialOffsetRefusal)

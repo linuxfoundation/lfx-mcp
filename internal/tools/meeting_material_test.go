@@ -70,7 +70,10 @@ func TestGetPastMeeting_ListsMaterials(t *testing.T) {
 	api.Respond("/itx/past_meetings/past-1", pastMeetingWithSeriesBody)
 	api.Respond(resourcesPath, singleResourcePage("v1_past_meeting_recording", "rec-1", `{"uid": "rec-1"}`))
 	api.Respond(resourcesPath, singleResourcePage("v1_past_meeting_transcript", "past-1", `{"id": "past-1"}`))
-	api.Respond(resourcesPath, singleResourcePage("v1_past_meeting_summary", "sum-1", `{"id": "sum-1", "summary_title": "Board summary", "requires_approval": true, "approved": false}`))
+	api.Respond(resourcesPath, page([]string{
+		`{"type": "v1_past_meeting_summary", "id": "sum-1", "data": {"id": "sum-1", "summary_title": "Board summary", "content": "notes", "requires_approval": true, "approved": false}}`,
+		`{"type": "v1_past_meeting_summary", "id": "sum-0", "data": {"id": "sum-0", "content": " "}}`,
+	}, ""))
 	api.Respond(resourcesPath, page([]string{
 		`{"type": "v1_past_meeting_attachment", "id": "pa-1", "data": {"uid": "pa-1", "name": "Minutes.pdf", "type": "file", "file_upload_status": "completed", "file_url": "store/key", "meeting_and_occurrence_id": "past-1", "created_by": {"email": "creator@example.test"}}}`,
 	}, ""))
@@ -94,6 +97,7 @@ func TestGetPastMeeting_ListsMaterials(t *testing.T) {
 	}
 	wants := []want{
 		{"summary", "sum-1", "", "available", true, true},
+		{"summary", "sum-0", "", "available", false, false},
 		{"attachment", "pa-1", "past_meeting", "available", true, false},
 		{"attachment", "ma-series", "series", "available", false, false},
 		{"attachment", "ma-occ", "occurrence", "available", false, false},
@@ -209,6 +213,7 @@ func TestReadMeetingMaterial_ServiceErrors(t *testing.T) {
 		want   string
 	}{
 		{404, "no transcript for this past meeting", "no transcript for this past meeting"},
+		{500, "internal error reading the transcript", "internal error reading the transcript"},
 		{410, "transcript is no longer available from the recording provider", "no longer available"},
 		{503, "", "please retry"},
 		{429, "too many requests; please try again shortly", "too many requests"},
@@ -327,6 +332,9 @@ func TestReadMeetingMaterial_RefusesBadArguments(t *testing.T) {
 		{ReadMeetingMaterialArgs{Kind: "recording", MaterialUID: "x"}, materialKindRefusal},
 		{ReadMeetingMaterialArgs{Kind: "summary", MaterialUID: "  "}, materialUIDRefusal},
 		{ReadMeetingMaterialArgs{Kind: "transcript", MaterialUID: "x", Offset: -1}, materialOffsetRefusal},
+		{ReadMeetingMaterialArgs{Kind: "transcript", MaterialUID: ".."}, materialUIDFormRefusal},
+		{ReadMeetingMaterialArgs{Kind: "attachment", MaterialUID: "."}, materialUIDFormRefusal},
+		{ReadMeetingMaterialArgs{Kind: "summary", MaterialUID: "a\nb"}, materialUIDFormRefusal},
 	} {
 		api := setupMeetingLookupTest(t)
 		_, _, err := handleReadMeetingMaterial(context.Background(), stubCallToolRequest(), tc.args)

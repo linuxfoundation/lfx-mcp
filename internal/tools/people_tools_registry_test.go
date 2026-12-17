@@ -197,7 +197,6 @@ var peopleTools = []peopleToolCase{
 		emails:   []string{"host@example.test", "creator@example.test", "editor@example.test"},
 		fixtures: []string{summaryDoc},
 	},
-
 	{
 		// New with the attachment tool: its golden is the handler's own
 		// full-view output at the commit that added it, there being no

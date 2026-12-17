@@ -12,12 +12,22 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
+	"unicode"
 )
 
 // meetingTextMaxBody bounds how much of a text route's answer is read. A page
 // is at most the service's maximum limit of characters, each at most four
 // bytes in UTF-8, plus its JSON framing; this leaves ample room above that.
 const meetingTextMaxBody = 16 << 20
+
+// meetingTextMaxErrorBody bounds how much of an error answer is read, and
+// meetingTextMaxMessage how many characters of its message are kept: the
+// service's messages are one short sentence, and the message reaches the
+// caller.
+const (
+	meetingTextMaxErrorBody = 4 << 10
+	meetingTextMaxMessage   = 300
+)
 
 // MeetingTextClient reads a past meeting's transcript and an attachment's
 // text from the meeting service's text routes. It is written by hand, as the
@@ -134,16 +144,24 @@ func (c *MeetingTextClient) get(ctx context.Context, path string, offset, limit 
 	}
 	defer resp.Body.Close() //nolint:errcheck // Response body close errors are not actionable after reading.
 
-	body, err := io.ReadAll(io.LimitReader(resp.Body, meetingTextMaxBody+1))
-	if err != nil {
-		return fmt.Errorf("failed to read meeting text response: %w", err)
-	}
 	if resp.StatusCode != http.StatusOK {
+		body, readErr := io.ReadAll(io.LimitReader(resp.Body, meetingTextMaxErrorBody))
+		if readErr != nil {
+			return &MeetingTextError{Status: resp.StatusCode}
+		}
 		var errBody struct {
 			Message string `json:"message"`
 		}
-		_ = json.Unmarshal(body, &errBody) // A body that is not the service's JSON error leaves Message empty.
-		return &MeetingTextError{Status: resp.StatusCode, Message: strings.TrimSpace(errBody.Message)}
+		if json.Unmarshal(body, &errBody) != nil {
+			// Not the service's JSON error (a gateway page, or a body cut
+			// at the limit): no message to show.
+			return &MeetingTextError{Status: resp.StatusCode}
+		}
+		return &MeetingTextError{Status: resp.StatusCode, Message: cleanServiceMessage(errBody.Message)}
+	}
+	body, err := io.ReadAll(io.LimitReader(resp.Body, meetingTextMaxBody+1))
+	if err != nil {
+		return fmt.Errorf("failed to read meeting text response: %w", err)
 	}
 	if len(body) > meetingTextMaxBody {
 		return fmt.Errorf("meeting text response exceeds %d bytes", meetingTextMaxBody)
@@ -152,4 +170,21 @@ func (c *MeetingTextClient) get(ctx context.Context, path string, offset, limit 
 		return fmt.Errorf("failed to parse meeting text response: %w", err)
 	}
 	return nil
+}
+
+// cleanServiceMessage keeps a service error message fit to show: control
+// characters become spaces, runs of spaces one, and it is cut at
+// meetingTextMaxMessage characters.
+func cleanServiceMessage(msg string) string {
+	msg = strings.Map(func(r rune) rune {
+		if unicode.IsControl(r) {
+			return ' '
+		}
+		return r
+	}, msg)
+	msg = strings.Join(strings.Fields(msg), " ")
+	if runes := []rune(msg); len(runes) > meetingTextMaxMessage {
+		msg = string(runes[:meetingTextMaxMessage]) + "..."
+	}
+	return msg
 }

@@ -42,7 +42,7 @@ type insightsProject struct {
 func resolveInsightsProject(ctx context.Context, logger *slog.Logger, client *serviceapi.Client, slug string) (project *insightsProject, unknown bool, failure *mcp.CallToolResult) {
 	path, ok := insightsProjectPath(slug)
 	if !ok {
-		return nil, false, errorResult("Not a valid LFX Insights project slug: use the slug as Insights shows it, such as kubernetes.")
+		return nil, false, errorResult("Not a valid LFX Insights project slug: use the slug as Insights shows it, such as k8s.")
 	}
 
 	resp, err := client.GetResponseLimit(ctx, path, nil, insightsMaxReadBytes)

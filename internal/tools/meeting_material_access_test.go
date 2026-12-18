@@ -358,6 +358,19 @@ func TestSearchPastMeetingSummaries_RestrictedMeeting(t *testing.T) {
 			t.Errorf("only sum-2, with the page token kept: %+v", out)
 		}
 	})
+	t.Run("a failed check fails closed", func(t *testing.T) {
+		api := setup(t)
+		api.FailAccessCheck(500)
+		api.Respond(resourcesPath, page([]string{
+			`{"type": "v1_past_meeting_summary", "id": "sum-1", "data": {"id": "sum-1", "meeting_and_occurrence_id": "past-1", "content": "a"}}`,
+		}, ""))
+		for _, args := range []SearchPastMeetingSummariesArgs{{PastMeetingID: "past-1"}, {ProjectUID: "p-1"}} {
+			res, out, err := handleSearchPastMeetingSummaries(context.Background(), stubCallToolRequest(), args)
+			if err == nil || err.Error() != peopleVisibilityUnavailableMessage || res != nil || !reflect.DeepEqual(out, resourceSearchResult{}) {
+				t.Errorf("%+v: got %v %+v", args, err, out)
+			}
+		}
+	})
 	t.Run("full view is unchanged", func(t *testing.T) {
 		api := setup(t)
 		api.Respond(resourcesPath, page([]string{
@@ -448,21 +461,35 @@ func TestCountLFXResources_RestrictedMeetingAttachments(t *testing.T) {
 		api.GrantRelations()
 		return api
 	}
-	for _, args := range []CountLFXResourcesArgs{
-		{Type: pastMeetingAttachmentResourceType, Parent: "past_meeting:past-1"},
-		{Type: meetingAttachmentResourceType, Parent: "meeting:m-1"},
-	} {
-		t.Run(args.Parent+" withheld", func(t *testing.T) {
+	// Every way a count can name the restricted meeting m-1 or its past
+	// meeting past-1, on both attachment types.
+	var named []CountLFXResourcesArgs
+	for _, typ := range []string{meetingAttachmentResourceType, pastMeetingAttachmentResourceType} {
+		named = append(named,
+			CountLFXResourcesArgs{Type: typ, Parent: "past_meeting:past-1"},
+			CountLFXResourcesArgs{Type: typ, Parent: "meeting:m-1"},
+			CountLFXResourcesArgs{Type: typ, Tags: []string{"project_uid:P1", "meeting_id:m-1"}},
+			CountLFXResourcesArgs{Type: typ, TagsAll: []string{"meeting_and_occurrence_id:past-1"}},
+			CountLFXResourcesArgs{Type: typ, FiltersAll: []string{"meeting_and_occurrence_id:past-1"}},
+			CountLFXResourcesArgs{Type: typ, Parent: "project:P1", FiltersOr: []string{"type:file", " meeting_id : m-1 "}},
+		)
+	}
+	for _, args := range named {
+		t.Run("withheld "+args.Type+" "+args.Parent+strings.Join(append(append(append(args.Tags, args.TagsAll...), args.FiltersOr...), args.FiltersAll...), ","), func(t *testing.T) {
 			api := setup(t)
 			res, _, _ := handleCountLFXResources(context.Background(), stubCallToolRequest(), args)
-			if !res.IsError || !strings.Contains(allResultText(t, res), `"Invited guests only"`) {
-				t.Errorf("a refusal naming the setting: %s", allResultText(t, res))
+			text := strings.TrimSpace(allResultText(t, res))
+			if !res.IsError || text != countRefusal(args.Type, attachmentCountWithheldAllowed) {
+				t.Errorf("the count refusal: %s", text)
+			}
+			if strings.Contains(text, "Invited guests only") || strings.Contains(text, "restricted") {
+				t.Errorf("the refusal does not name the setting: %s", text)
 			}
 			if n := len(api.RequestsTo(countPath)); n != 0 {
 				t.Errorf("nothing is counted, got %d counts", n)
 			}
 		})
-		t.Run(args.Parent+" registrant", func(t *testing.T) {
+		t.Run("registrant "+args.Type+" "+args.Parent, func(t *testing.T) {
 			api := setup(t)
 			api.RespondByType(meetingRegistrantResourceType, registeredForM1)
 			api.Respond(countPath, `{"count": 1, "has_more": false}`)
@@ -472,6 +499,72 @@ func TestCountLFXResources_RestrictedMeetingAttachments(t *testing.T) {
 			}
 		})
 	}
+	t.Run("a count naming no meeting checks nothing", func(t *testing.T) {
+		api := setup(t)
+		api.Respond(countPath, `{"count": 1, "has_more": false}`)
+		res, _, _ := handleCountLFXResources(context.Background(), stubCallToolRequest(), CountLFXResourcesArgs{Type: pastMeetingAttachmentResourceType, Parent: "project:P1"})
+		if res.IsError {
+			t.Errorf("the count runs: %s", allResultText(t, res))
+		}
+		if n := len(api.AccessCheckBodies()); n != 0 {
+			t.Errorf("no access check, got %d", n)
+		}
+	})
+	t.Run("a failed check fails closed", func(t *testing.T) {
+		api := setup(t)
+		api.FailAccessCheck(500)
+		res, _, _ := handleCountLFXResources(context.Background(), stubCallToolRequest(), CountLFXResourcesArgs{Type: meetingAttachmentResourceType, Parent: "meeting:m-1"})
+		if !res.IsError || strings.TrimSpace(allResultText(t, res)) != peopleCountUnavailableMessage(meetingAttachmentResourceType) {
+			t.Errorf("got %s", allResultText(t, res))
+		}
+		if n := len(api.RequestsTo(countPath)); n != 0 {
+			t.Errorf("nothing is counted, got %d counts", n)
+		}
+	})
+}
+
+func TestMeetingMaterials_UndecidableRecords(t *testing.T) {
+	t.Run("a summary without its past meeting's id is not read", func(t *testing.T) {
+		api := setupMeetingLookupTest(t)
+		answerMeetingRecordsEmpty(api)
+		api.Respond(resourcesPath, singleResourcePage(pastMeetingSummaryResourceType, "sum-1", `{"id": "sum-1", "content": "notes"}`))
+		_, _, err := handleReadMeetingMaterial(context.Background(), stubCallToolRequest(), ReadMeetingMaterialArgs{Kind: "summary", MaterialUID: "sum-1"})
+		if err == nil || err.Error() != "Error: "+materialNotVisibleText("summary", "sum-1") {
+			t.Errorf("got %v", err)
+		}
+	})
+	t.Run("a search drops a record without its parent id", func(t *testing.T) {
+		api := setupMeetingLookupTest(t)
+		answerMeetingRecordsEmpty(api)
+		api.Respond(resourcesPath, page([]string{
+			`{"type": "v1_past_meeting_summary", "id": "sum-1", "data": {"id": "sum-1", "content": "a"}}`,
+			`{"type": "v1_past_meeting_summary", "id": "sum-2", "data": {"id": "sum-2", "meeting_and_occurrence_id": "past-2", "content": "b"}}`,
+		}, ""))
+		_, out, err := handleSearchPastMeetingSummaries(context.Background(), stubCallToolRequest(), SearchPastMeetingSummariesArgs{ProjectUID: "p-1"})
+		if err != nil || len(out.Resources) != 1 || out.Resources[0].ID != "sum-2" {
+			t.Errorf("only sum-2: %v %+v", err, out)
+		}
+	})
+	t.Run("a past meeting whose record the caller cannot read is not narrowed", func(t *testing.T) {
+		api := setupMeetingLookupTest(t)
+		answerMeetingRecordsEmpty(api)
+		api.GrantRelations()
+		fake := &fakeMaterialText{transcript: &transcriptPage{TotalTurns: 1}}
+		useFakeMaterialText(t, fake)
+		if _, _, err := handleReadMeetingMaterial(context.Background(), stubCallToolRequest(), ReadMeetingMaterialArgs{Kind: "transcript", MaterialUID: "past-1"}); err != nil {
+			t.Fatal(err)
+		}
+		if len(fake.transcriptCalls) != 1 || len(api.AccessCheckBodies()) != 0 {
+			t.Errorf("the meeting service decides: calls %v, checks %v", fake.transcriptCalls, api.AccessCheckBodies())
+		}
+	})
+	t.Run("full view reads a summary without its parent id", func(t *testing.T) {
+		api := setupMeetingLookupTest(t)
+		api.Respond(resourcesPath, singleResourcePage(pastMeetingSummaryResourceType, "sum-1", `{"id": "sum-1", "content": "notes"}`))
+		if _, _, err := handleReadMeetingMaterial(fullViewCtx(), stubCallToolRequest(), ReadMeetingMaterialArgs{Kind: "summary", MaterialUID: "sum-1"}); err != nil {
+			t.Fatal(err)
+		}
+	})
 }
 
 // TestMeetingMaterials_KnownGapComments keeps the marker the repository uses

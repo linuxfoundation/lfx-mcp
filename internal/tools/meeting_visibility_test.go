@@ -562,6 +562,10 @@ const summaryDoc = `{
   }
 }`
 
+// summaryDocWithParent is summaryDoc with the parent past meeting's id, which
+// the materials rule needs to decide a record for a caller without full view.
+var summaryDocWithParent = strings.Replace(summaryDoc, `"past_meeting_uid": "pm-1",`, `"past_meeting_uid": "pm-1", "meeting_and_occurrence_id": "pm-1",`, 1)
+
 func assertSummaryPeopleTrimmed(t *testing.T, data map[string]any) {
 	t.Helper()
 	for _, key := range []string{"zoom_meeting_host_email", "zoom_meeting_host_id", "created_by", "updated_by"} {
@@ -577,7 +581,8 @@ func assertSummaryPeopleTrimmed(t *testing.T, data map[string]any) {
 func TestSummaries_PeopleFieldsFollowFullView(t *testing.T) {
 	t.Run("search without full view", func(t *testing.T) {
 		api := setupMeetingLookupTest(t)
-		api.Respond(resourcesPath, page([]string{summaryDoc}, ""))
+		answerMeetingRecordsEmpty(api)
+		api.Respond(resourcesPath, page([]string{summaryDocWithParent}, ""))
 		res, out, err := handleSearchPastMeetingSummaries(context.Background(), stubCallToolRequest(), SearchPastMeetingSummariesArgs{ProjectUID: "P1"})
 		if err != nil {
 			t.Fatal(err)
@@ -587,6 +592,7 @@ func TestSummaries_PeopleFieldsFollowFullView(t *testing.T) {
 	})
 	t.Run("search with full view", func(t *testing.T) {
 		api := setupMeetingLookupTest(t)
+		answerMeetingRecordsEmpty(api)
 		api.Respond(resourcesPath, page([]string{summaryDoc}, ""))
 		_, out, err := handleSearchPastMeetingSummaries(fullViewCtx(), stubCallToolRequest(), SearchPastMeetingSummariesArgs{ProjectUID: "P1"})
 		if err != nil || out.Resources[0].Data["zoom_meeting_host_email"] != "host@example.test" {
@@ -595,7 +601,8 @@ func TestSummaries_PeopleFieldsFollowFullView(t *testing.T) {
 	})
 	t.Run("get without full view", func(t *testing.T) {
 		api := setupMeetingLookupTest(t)
-		api.Respond(resourcesPath, page([]string{summaryDoc}, ""))
+		answerMeetingRecordsEmpty(api)
+		api.Respond(resourcesPath, page([]string{summaryDocWithParent}, ""))
 		res, _, err := handleReadMeetingMaterial(context.Background(), stubCallToolRequest(), ReadMeetingMaterialArgs{Kind: "summary", MaterialUID: "sum-1"})
 		if err != nil {
 			t.Fatal(err)

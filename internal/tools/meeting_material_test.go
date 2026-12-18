@@ -242,7 +242,7 @@ func TestReadMeetingMaterial_ServiceErrors(t *testing.T) {
 // Acceptance 7: the edited summary wins over the generated one.
 func TestReadMeetingMaterial_SummaryPrefersEditedContent(t *testing.T) {
 	api := setupMaterialReadTest(t)
-	api.Respond(resourcesPath, singleResourcePage("v1_past_meeting_summary", "sum-1", `{"id": "sum-1", "summary_title": "Weekly", "content": "generated", "edited_content": "edited"}`))
+	api.Respond(resourcesPath, singleResourcePage("v1_past_meeting_summary", "sum-1", `{"id": "sum-1", "meeting_and_occurrence_id": "pm-1", "summary_title": "Weekly", "content": "generated", "edited_content": "edited"}`))
 	res, _, err := handleReadMeetingMaterial(context.Background(), stubCallToolRequest(), ReadMeetingMaterialArgs{Kind: "summary", MaterialUID: "sum-1"})
 	if err != nil {
 		t.Fatal(err)
@@ -252,19 +252,19 @@ func TestReadMeetingMaterial_SummaryPrefersEditedContent(t *testing.T) {
 		t.Errorf("expected the edited text only, got %q", text)
 	}
 
-	api.Respond(resourcesPath, singleResourcePage("v1_past_meeting_summary", "sum-2", `{"id": "sum-2", "content": "generated"}`))
+	api.Respond(resourcesPath, singleResourcePage("v1_past_meeting_summary", "sum-2", `{"id": "sum-2", "meeting_and_occurrence_id": "pm-1", "content": "generated"}`))
 	res, _, err = handleReadMeetingMaterial(context.Background(), stubCallToolRequest(), ReadMeetingMaterialArgs{Kind: "summary", MaterialUID: "sum-2"})
 	if err != nil || !strings.Contains(allResultText(t, res), "generated") {
 		t.Errorf("expected the generated text: %v", err)
 	}
 
-	api.Respond(resourcesPath, singleResourcePage("v1_past_meeting_summary", "sum-3", `{"id": "sum-3", "content": "", "deleted_at": "2026-12-01T00:00:00Z"}`))
+	api.Respond(resourcesPath, singleResourcePage("v1_past_meeting_summary", "sum-3", `{"id": "sum-3", "meeting_and_occurrence_id": "pm-1", "content": "", "deleted_at": "2026-12-01T00:00:00Z"}`))
 	_, _, err = handleReadMeetingMaterial(context.Background(), stubCallToolRequest(), ReadMeetingMaterialArgs{Kind: "summary", MaterialUID: "sum-3"})
 	if err == nil || !strings.Contains(err.Error(), "no text") {
 		t.Errorf("a deleted summary says so: %v", err)
 	}
 
-	api.Respond(resourcesPath, singleResourcePage("v1_past_meeting_summary", "sum-5", `{"id": "sum-5", "content": "kept text", "deleted_at": "2026-12-01T00:00:00Z"}`))
+	api.Respond(resourcesPath, singleResourcePage("v1_past_meeting_summary", "sum-5", `{"id": "sum-5", "meeting_and_occurrence_id": "pm-1", "content": "kept text", "deleted_at": "2026-12-01T00:00:00Z"}`))
 	_, _, err = handleReadMeetingMaterial(context.Background(), stubCallToolRequest(), ReadMeetingMaterialArgs{Kind: "summary", MaterialUID: "sum-5"})
 	if err == nil || !strings.Contains(err.Error(), "no text") || strings.Contains(err.Error(), "kept text") {
 		t.Errorf("a deleted summary that keeps its content is not read: %v", err)

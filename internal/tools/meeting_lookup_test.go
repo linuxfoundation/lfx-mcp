@@ -105,7 +105,8 @@ func TestGetMeeting_LooksUpByMeetingIDTag(t *testing.T) {
 
 func TestReadMeetingMaterial_SummaryLooksUpBySummaryIDTag(t *testing.T) {
 	api := setupMeetingLookupTest(t)
-	api.Respond(resourcesPath, singleResourcePage("v1_past_meeting_summary", "summary-1", `{"id": "summary-1", "content": "notes"}`))
+	answerMeetingRecordsEmpty(api)
+	api.Respond(resourcesPath, singleResourcePage("v1_past_meeting_summary", "summary-1", `{"id": "summary-1", "meeting_and_occurrence_id": "pm-1", "content": "notes"}`))
 
 	res, _, err := handleReadMeetingMaterial(context.Background(), stubCallToolRequest(), ReadMeetingMaterialArgs{Kind: "summary", MaterialUID: "summary-1"})
 	if err != nil {
@@ -115,7 +116,7 @@ func TestReadMeetingMaterial_SummaryLooksUpBySummaryIDTag(t *testing.T) {
 		t.Fatalf("unexpected error result: %s", allResultText(t, res))
 	}
 
-	r := api.LastRequest()
+	r := api.materialRequests()[0]
 	assertExchangedAuth(t, r)
 	if got := strings.Join(r.Query["tags_all"], "|"); got != "past_meeting_summary_id:summary-1" {
 		t.Errorf("tags_all: want past_meeting_summary_id:summary-1, got %q", got)

@@ -17,16 +17,15 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/auth"
 )
 
-// Known gap: the meeting service does not apply a meeting's "Invited guests
-// only" setting (restricted) to its materials (recording, transcript, AI
-// summary and attachments). LFX Self Serve applies the setting in its own
-// code: it shows a restricted meeting's materials only to a caller with full
-// access (hasMeetingFullAccess in
+// Known gap: the meeting tools show the materials (recording, transcript, AI
+// summary and attachments) of a meeting set to "Invited guests only"
+// (restricted) only to a caller with full access to that meeting.
+// pastMeetingMaterialsWithheld and meetingMaterialsWithheld apply the rule.
+// LFX Self Serve applies it in its own code: hasMeetingFullAccess in
 // packages/shared/src/utils/meeting-details.utils.ts, and on its server
-// checkPastMeetingAccess in apps/lfx-one/src/server/helpers/meeting.helper.ts).
-// pastMeetingMaterialsWithheld and meetingMaterialsWithheld apply the same
-// rule for the meeting tools. Remove them, and the places marked with this
-// comment that call them, when the meeting service applies the setting.
+// checkPastMeetingAccess in apps/lfx-one/src/server/helpers/meeting.helper.ts.
+// Remove these functions, and the places marked with this comment that call
+// them, when the meeting service applies the setting to the materials.
 //
 // The rule only narrows: a meeting that is not restricted is untouched, a
 // caller with full view is shown everything and nothing is checked, and a
@@ -223,14 +222,13 @@ func restrictedMeetingIDs(ctx context.Context, clients *lfxv2.Clients, ids []str
 }
 
 // dropWithheldResources returns resources without those whose parent id, in
-// the data field named, is withheld. Order is kept.
+// the data field named, is withheld or missing: a record without its parent
+// id cannot be decided, so it is not shown. Order is kept. It runs only for a
+// caller without full view.
 func dropWithheldResources(resources []*querysvc.Resource, field string, withheld map[string]bool) []*querysvc.Resource {
-	if len(withheld) == 0 {
-		return resources
-	}
 	out := resources[:0:0]
 	for _, r := range resources {
-		if withheld[dataString(resourceData(r), field)] {
+		if id := dataString(resourceData(r), field); id == "" || withheld[id] {
 			continue
 		}
 		out = append(out, r)

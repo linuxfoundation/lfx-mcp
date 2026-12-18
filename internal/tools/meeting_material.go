@@ -463,10 +463,13 @@ func readAttachmentMaterial(ctx context.Context, tokenInfo *auth.TokenInfo, atta
 // pastMeetingMaterialWithheld returns notShown when the past meeting's
 // materials are withheld from the caller (withheldPastMeetings),
 // errMaterialAccessUnconfirmed when that cannot be checked, and nil otherwise.
-// An empty id is not checked.
+// Without full view an empty id cannot be decided and returns notShown.
 func pastMeetingMaterialWithheld(ctx context.Context, tokenInfo *auth.TokenInfo, pastMeetingID string, notShown error) error {
-	if pastMeetingID == "" {
+	if HasFullView(ctx) {
 		return nil
+	}
+	if pastMeetingID == "" {
+		return notShown
 	}
 	withheld, err := withheldPastMeetings(ctx, meetingConfig.Clients, tokenInfo, []string{pastMeetingID})
 	if err != nil {

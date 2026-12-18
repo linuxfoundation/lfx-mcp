@@ -660,10 +660,12 @@ none visible; `read_meeting_material` answers as for a material not visible
 (the transcript with the route's 404 text); `search_past_meeting_summaries`
 and `search_meeting_attachments` return an empty page for such a meeting
 named, and drop its records from a project page; and `count_lfx_resources`
-refuses an attachment count of one such meeting. A meeting that is not
-restricted, a caller with full view, and a meeting whose record the caller
-cannot read are not narrowed; a failed check fails closed with
-`peopleVisibilityUnavailableMessage`.
+refuses an attachment count that names such a meeting (its parent, or a
+`meeting_id` or `meeting_and_occurrence_id` term), worded as the registrant
+count's refusal. A meeting that is not restricted, a caller with full view,
+and a meeting whose record the caller cannot read are not narrowed; a
+material record without its parent's id is not shown without full view; a
+failed check fails closed with `peopleVisibilityUnavailableMessage`.
 
 ### Tool Annotations
 

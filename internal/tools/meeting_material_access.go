@@ -223,7 +223,10 @@ func restrictedMeetingIDs(ctx context.Context, clients *lfxv2.Clients, ids []str
 
 // dropWithheldResources returns resources without those whose parent id, in
 // the data field named, is withheld or missing: a record without its parent
-// id cannot be decided, so it is not shown. Order is kept. It runs only for a
+// id cannot be decided, so it is not shown. The meeting service's indexer
+// contract (docs/indexer-contract.md) publishes the parent id on every
+// summary and attachment, and does not index a past meeting's attachment
+// without its parent, so a missing id is not expected. Order is kept. It runs only for a
 // caller without full view.
 func dropWithheldResources(resources []*querysvc.Resource, field string, withheld map[string]bool) []*querysvc.Resource {
 	out := resources[:0:0]

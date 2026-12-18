@@ -172,7 +172,7 @@ func attachmentMaterials(ctx context.Context, records []*querysvc.Resource, keep
 // past meeting result already carries them. Each source is read as the caller
 // and fails softly: its failure is a warning and the rest are still listed.
 // The reads run one after another, after the recording and transcript.
-func fetchPastMeetingMaterials(ctx context.Context, uid, meetingID, occurrenceID string) ([]meetingMaterial, []string) {
+func fetchPastMeetingMaterials(ctx context.Context, tokenInfo *auth.TokenInfo, uid, meetingID, occurrenceID string) ([]meetingMaterial, []string) {
 	logger := loggerFromContext(ctx)
 	parentRef := "past_meeting:" + uid
 	materials := []meetingMaterial{}
@@ -200,6 +200,20 @@ func fetchPastMeetingMaterials(ctx context.Context, uid, meetingID, occurrenceID
 	}
 
 	if meetingID == "" {
+		return materials, warnings
+	}
+	// Known gap: the series' attachments are the meeting's, so they follow
+	// the meeting's own "Invited guests only" setting too, as
+	// read_meeting_material and search_meeting_attachments decide them (see
+	// meetingMaterialsWithheld). Withheld, they are not listed, as none
+	// visible; a failed check lists none, with a warning.
+	withheld, err := meetingMaterialsWithheld(ctx, meetingConfig.Clients, tokenInfo, []string{meetingID})
+	if err != nil {
+		warnings = append(warnings, "WARNING: meeting series attachments unavailable - "+strings.TrimPrefix(peopleVisibilityUnavailableMessage, "Error: "))
+		logger.ErrorContext(ctx, "checking access to the meeting series attachments failed", "error", err, "uid", uid)
+		return materials, warnings
+	}
+	if withheld[meetingID] {
 		return materials, warnings
 	}
 	series, more, err := queryMaterialRecords(ctx, meetingAttachmentResourceType, "meeting:"+meetingID)

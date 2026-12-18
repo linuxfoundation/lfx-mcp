@@ -58,6 +58,7 @@ func answerPastMeetingChildren(api *stubLFXAPI) {
 	api.RespondByType(pastMeetingSummaryResourceType, singleResourcePage(pastMeetingSummaryResourceType, "sum-1", `{"id": "sum-1", "content": "notes"}`))
 	api.RespondByType(pastMeetingAttachmentResourceType, singleResourcePage(pastMeetingAttachmentResourceType, "pa-1", `{"uid": "pa-1", "name": "Minutes.pdf", "type": "file", "meeting_and_occurrence_id": "past-1"}`))
 	api.RespondByType(meetingAttachmentResourceType, emptyResourcePage)
+	api.RespondByType(meetingResourceType, emptyResourcePage)
 }
 
 // queriedTypes returns the record type of every query-service read made.
@@ -194,6 +195,71 @@ func TestGetPastMeeting_MaterialsRuleChecksNothingWhenItCannotNarrow(t *testing.
 			if typ == meetingRegistrantResourceType || typ == pastMeetingResourceType {
 				t.Errorf("no %s lookup with full view", typ)
 			}
+		}
+	})
+}
+
+func TestGetPastMeeting_SeriesAttachmentsFollowTheMeeting(t *testing.T) {
+	setup := func(t *testing.T) *stubLFXAPI {
+		t.Helper()
+		api := setupMeetingLookupTest(t)
+		api.Respond("/itx/past_meetings/past-1", openPastMeetingBody)
+		api.GrantRelations()
+		api.RespondByType(meetingRegistrantResourceType, emptyResourcePage)
+		answerPastMeetingChildren(api)
+		api.RespondByType(meetingResourceType, page([]string{meetingIndexDoc("m-1", true)}, ""))
+		api.RespondByType(meetingAttachmentResourceType, singleResourcePage(meetingAttachmentResourceType, "ma-1", `{"uid": "ma-1", "name": "Charter", "type": "link", "link": "https://example.test/charter", "meeting_id": "m-1"}`))
+		return api
+	}
+	uids := func(out pastMeetingGetResult) []string {
+		var got []string
+		for _, m := range out.Materials {
+			got = append(got, m.MaterialUID)
+		}
+		return got
+	}
+	t.Run("withheld when the meeting is restricted", func(t *testing.T) {
+		api := setup(t)
+		res, out, err := handleGetPastMeeting(context.Background(), stubCallToolRequest(), GetPastMeetingArgs{UID: "past-1"})
+		if err != nil || res.IsError {
+			t.Fatalf("unexpected failure: %v %v", err, res)
+		}
+		if got := uids(out); !reflect.DeepEqual(got, []string{"sum-1", "pa-1"}) {
+			t.Errorf("the past meeting's own materials only, got %v", got)
+		}
+		if blocks := leadingBlocks(t, res); len(blocks) != 0 {
+			t.Errorf("no note, as for none visible: %q", blocks)
+		}
+		for _, typ := range queriedTypes(api) {
+			if typ == meetingAttachmentResourceType {
+				t.Error("the series' attachments are not queried")
+			}
+		}
+	})
+	t.Run("shown to the meeting's organizer", func(t *testing.T) {
+		api := setup(t)
+		api.GrantRelations("v1_meeting:m-1#organizer")
+		_, out, err := handleGetPastMeeting(context.Background(), stubCallToolRequest(), GetPastMeetingArgs{UID: "past-1"})
+		if err != nil || !reflect.DeepEqual(uids(out), []string{"sum-1", "pa-1", "ma-1"}) {
+			t.Errorf("all three: %v %v", err, uids(out))
+		}
+	})
+	t.Run("a failed check lists none, with a warning", func(t *testing.T) {
+		api := setup(t)
+		api.FailAccessCheck(500)
+		res, out, err := handleGetPastMeeting(context.Background(), stubCallToolRequest(), GetPastMeetingArgs{UID: "past-1"})
+		if err != nil || !reflect.DeepEqual(uids(out), []string{"sum-1", "pa-1"}) {
+			t.Errorf("own materials only: %v %v", err, uids(out))
+		}
+		if blocks := leadingBlocks(t, res); len(blocks) != 1 || !strings.HasPrefix(blocks[0], "WARNING: meeting series attachments unavailable") {
+			t.Errorf("one warning: %q", blocks)
+		}
+	})
+	t.Run("full view checks nothing", func(t *testing.T) {
+		api := setup(t)
+		_, out, err := handleGetPastMeeting(fullViewCtx(), stubCallToolRequest(), GetPastMeetingArgs{UID: "past-1"})
+		if err != nil || len(out.Materials) != 3 || len(api.AccessCheckBodies()) != 0 {
+			t.Errorf("all three, no check: %v %v %v", err, uids(out), api.AccessCheckBodies())
 		}
 	})
 }

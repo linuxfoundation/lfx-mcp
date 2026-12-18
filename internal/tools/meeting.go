@@ -909,7 +909,6 @@ func handleSearchPastMeetingSummaries(ctx context.Context, req *mcp.CallToolRequ
 
 // summarySearchResponse renders a search_past_meeting_summaries page.
 func summarySearchResponse(ctx context.Context, logger *slog.Logger, args SearchPastMeetingSummariesArgs, result *querysvc.QueryResourcesResult, pageSize int) (*mcp.CallToolResult, resourceSearchResult, error) {
-
 	out := newResourceSearchResult("past-meeting summaries", result, pageSize, args.PageToken != "")
 
 	prettyJSON, err := json.MarshalIndent(out, "", "  ")
@@ -1411,7 +1410,7 @@ func handleGetPastMeeting(ctx context.Context, req *mcp.CallToolRequest, args Ge
 	if meeting.OccurrenceID != nil {
 		occurrenceID = *meeting.OccurrenceID
 	}
-	materials, materialWarnings := fetchPastMeetingMaterials(ctx, args.UID, meetingID, occurrenceID)
+	materials, materialWarnings := fetchPastMeetingMaterials(ctx, tokenInfo, args.UID, meetingID, occurrenceID)
 	out.Materials = materials
 	warnings = append(warnings, materialWarnings...)
 

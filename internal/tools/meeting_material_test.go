@@ -76,6 +76,7 @@ func useFakeMaterialText(t *testing.T, f *fakeMaterialText) {
 // no people fields.
 func TestGetPastMeeting_ListsMaterials(t *testing.T) {
 	api := setupMeetingLookupTest(t)
+	answerMeetingRecordsEmpty(api)
 	api.Respond("/itx/past_meetings/past-1", pastMeetingWithSeriesBody)
 	api.Respond(resourcesPath, singleResourcePage("v1_past_meeting_recording", "rec-1", `{"uid": "rec-1"}`))
 	api.Respond(resourcesPath, singleResourcePage("v1_past_meeting_transcript", "past-1", `{"id": "past-1"}`))
@@ -127,7 +128,7 @@ func TestGetPastMeeting_ListsMaterials(t *testing.T) {
 	}
 	assertNoEmail(t, text)
 
-	reqs := api.RequestsTo(resourcesPath)
+	reqs := api.materialRequests()
 	if len(reqs) != 5 {
 		t.Fatalf("expected 5 query-service reads, got %d", len(reqs))
 	}

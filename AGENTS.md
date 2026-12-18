@@ -649,8 +649,10 @@ see the record.
 
 The materials of a meeting set to "Invited guests only" (`restricted`) follow
 LFX Self Serve's screen, not only the index: without full view they are shown
-only to a caller with full access to that meeting, as Self Serve decides it
-(`hasMeetingFullAccess`, and `checkPastMeetingAccess` on its server). For a
+only to a caller with full access to that meeting, with the relations Self
+Serve checks (`hasMeetingFullAccess`, and `checkPastMeetingAccess` on its
+server). Only that setting narrows: a meeting that is not restricted, public
+or private, is not narrowed by this rule. For a
 past meeting that is an organizer, a host, invitee or attendee, a member of
 one of its committees, or a registrant of its meeting; for an upcoming
 meeting an organizer or a registrant. The rule lives in

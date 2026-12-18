@@ -27,7 +27,9 @@ import (
 // Remove these functions, and the places marked with this comment that call
 // them, when the meeting service applies the setting to the materials.
 //
-// The rule only narrows: a meeting that is not restricted is untouched, a
+// The rule only narrows, and only on that setting: a meeting that is not
+// restricted, public or private, is untouched (Self Serve's full-access rule
+// also covers private meetings; this rule does not), a
 // caller with full view is shown everything and nothing is checked, and a
 // meeting whose record the caller cannot read is not narrowed: the rule needs
 // its setting.

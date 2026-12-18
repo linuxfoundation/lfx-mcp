@@ -277,8 +277,10 @@ func RegisterReadMeetingMaterial(server *mcp.Server) {
 // handleReadMeetingMaterial implements the read_meeting_material tool. The
 // transcript and attachment text are read and paged by the meeting service,
 // which checks access; the summary is read whole from the query service,
-// which admits it as LFX Self Serve shows it. The tool adds no access rule
-// and no paging of its own.
+// which admits it on its own access setting. For a caller without full view
+// the tool adds one rule, LFX Self Serve's, before any text is read: the
+// materials of a meeting set to "Invited guests only" are read only with full
+// access (meeting_material_access.go). It adds no paging of its own.
 func handleReadMeetingMaterial(ctx context.Context, req *mcp.CallToolRequest, args ReadMeetingMaterialArgs) (*mcp.CallToolResult, any, error) {
 	logger := newToolLogger(ctx, req)
 
@@ -318,11 +320,11 @@ func handleReadMeetingMaterial(ctx context.Context, req *mcp.CallToolRequest, ar
 	var text string
 	switch args.Kind {
 	case materialKindSummary:
-		text, err = readSummaryMaterial(ctx, uid)
+		text, err = readSummaryMaterial(ctx, tokenInfo, uid)
 	case materialKindTranscript:
-		text, err = readTranscriptMaterial(ctx, uid, args.Offset, args.Limit)
+		text, err = readTranscriptMaterial(ctx, tokenInfo, uid, args.Offset, args.Limit)
 	case materialKindAttachment:
-		text, err = readAttachmentMaterial(ctx, uid, args.Offset, args.Limit)
+		text, err = readAttachmentMaterial(ctx, tokenInfo, uid, args.Offset, args.Limit)
 	}
 	if err != nil {
 		logger.ErrorContext(ctx, "reading meeting material failed", "error", err, "kind", args.Kind, "material_uid", uid)
@@ -341,10 +343,22 @@ var errMaterialNotVisible = errors.New("material not visible")
 // summary keeps its record with no content).
 var errSummaryEmpty = errors.New("summary has no text")
 
+// errMaterialAccessUnconfirmed is returned when the check of the materials
+// rule for a meeting set to "Invited guests only" fails; the read fails
+// closed.
+var errMaterialAccessUnconfirmed = errors.New("access to the meeting's materials could not be confirmed")
+
+// errTranscriptWithheld is returned for the transcript of a past meeting
+// whose materials the caller is not shown. It renders as the transcript
+// route's 404 does, so a withheld transcript reads as one not visible.
+var errTranscriptWithheld = &materialReadError{Status: http.StatusNotFound}
+
 // materialErrorText renders a read failure for the caller.
 func materialErrorText(kind, uid string, err error) string {
 	var readErr *materialReadError
 	switch {
+	case errors.Is(err, errMaterialAccessUnconfirmed):
+		return peopleVisibilityUnavailableMessage
 	case errors.Is(err, errMaterialNotVisible):
 		return "Error: " + materialNotVisibleText(kind, uid)
 	case errors.Is(err, errSummaryEmpty):
@@ -363,7 +377,7 @@ func materialErrorText(kind, uid string, err error) string {
 
 // readSummaryMaterial returns a summary's title and text, the edited text
 // when there is one, else the generated text.
-func readSummaryMaterial(ctx context.Context, uid string) (string, error) {
+func readSummaryMaterial(ctx context.Context, tokenInfo *auth.TokenInfo, uid string) (string, error) {
 	payload := resourceLookup{tagPrefix: pastMeetingSummaryIDTagPrefix}.payload(pastMeetingSummaryResourceType, uid)
 	result, err := meetingConfig.Clients.QuerySvc.QueryResources(ctx, payload)
 	if err != nil {
@@ -373,6 +387,12 @@ func readSummaryMaterial(ctx context.Context, uid string) (string, error) {
 		return "", errMaterialNotVisible
 	}
 	data, _ := result.Resources[0].Data.(map[string]any)
+	// Known gap: the summary of a meeting set to "Invited guests only" is
+	// shown only with full access (see pastMeetingMaterialsWithheld); one
+	// withheld reads as one not visible.
+	if err := pastMeetingMaterialWithheld(ctx, tokenInfo, stringField(data, "meeting_and_occurrence_id"), errMaterialNotVisible); err != nil {
+		return "", err
+	}
 	if materialState(data) == materialStateDeleted {
 		return "", errSummaryEmpty
 	}
@@ -393,7 +413,13 @@ func readSummaryMaterial(ctx context.Context, uid string) (string, error) {
 
 // readTranscriptMaterial reads one page of a past meeting's transcript from
 // the meeting service and renders it as a header line and one line per turn.
-func readTranscriptMaterial(ctx context.Context, pastMeetingID string, offset, limit int) (string, error) {
+func readTranscriptMaterial(ctx context.Context, tokenInfo *auth.TokenInfo, pastMeetingID string, offset, limit int) (string, error) {
+	// Known gap: the transcript of a meeting set to "Invited guests only" is
+	// shown only with full access (see pastMeetingMaterialsWithheld); one
+	// withheld reads as the transcript route's 404.
+	if err := pastMeetingMaterialWithheld(ctx, tokenInfo, pastMeetingID, errTranscriptWithheld); err != nil {
+		return "", err
+	}
 	page, err := materialText.PastMeetingTranscript(ctx, pastMeetingID, offset, limit)
 	if err != nil {
 		return "", err
@@ -404,8 +430,26 @@ func readTranscriptMaterial(ctx context.Context, pastMeetingID string, offset, l
 // readAttachmentMaterial finds the attachment in the index, as the caller, to
 // learn which meeting or past meeting it belongs to, then reads one page of
 // its text from the matching meeting-service route.
-func readAttachmentMaterial(ctx context.Context, attachmentID string, offset, limit int) (string, error) {
+func readAttachmentMaterial(ctx context.Context, tokenInfo *auth.TokenInfo, attachmentID string, offset, limit int) (string, error) {
 	past, parentID, err := lookupAttachmentParent(ctx, attachmentID)
+	if err != nil {
+		return "", err
+	}
+	// Known gap: the attachments of a meeting set to "Invited guests only"
+	// are shown only with full access (see pastMeetingMaterialsWithheld and
+	// meetingMaterialsWithheld); one withheld reads as one not visible.
+	if past {
+		err = pastMeetingMaterialWithheld(ctx, tokenInfo, parentID, errMaterialNotVisible)
+	} else {
+		var withheld map[string]bool
+		withheld, err = meetingMaterialsWithheld(ctx, meetingConfig.Clients, tokenInfo, []string{parentID})
+		switch {
+		case err != nil:
+			err = errMaterialAccessUnconfirmed
+		case withheld[parentID]:
+			err = errMaterialNotVisible
+		}
+	}
 	if err != nil {
 		return "", err
 	}
@@ -414,6 +458,24 @@ func readAttachmentMaterial(ctx context.Context, attachmentID string, offset, li
 		return "", err
 	}
 	return renderAttachmentTextPage(page), nil
+}
+
+// pastMeetingMaterialWithheld returns notShown when the past meeting's
+// materials are withheld from the caller (withheldPastMeetings),
+// errMaterialAccessUnconfirmed when that cannot be checked, and nil otherwise.
+// An empty id is not checked.
+func pastMeetingMaterialWithheld(ctx context.Context, tokenInfo *auth.TokenInfo, pastMeetingID string, notShown error) error {
+	if pastMeetingID == "" {
+		return nil
+	}
+	withheld, err := withheldPastMeetings(ctx, meetingConfig.Clients, tokenInfo, []string{pastMeetingID})
+	if err != nil {
+		return errMaterialAccessUnconfirmed
+	}
+	if withheld[pastMeetingID] {
+		return notShown
+	}
+	return nil
 }
 
 // lookupAttachmentParent finds an attachment by its uid tag, the past

@@ -499,7 +499,45 @@ func peopleCountGate(ctx context.Context, clients *lfxv2.Clients, tokenInfo *aut
 	case meetingResourceType, pastMeetingResourceType:
 		return ownFieldsCountGate(args, "the meeting's own fields", meetingCountFilterFields, meetingCountDateFields), nil
 	case meetingAttachmentResourceType, pastMeetingAttachmentResourceType:
-		return ownFieldsCountGate(args, "the attachment's own fields", attachmentCountFilterFields, attachmentCountDateFields), nil
+		if refusal := ownFieldsCountGate(args, "the attachment's own fields", attachmentCountFilterFields, attachmentCountDateFields); refusal != "" {
+			return refusal, nil
+		}
+		return attachmentParentCountGate(ctx, clients, tokenInfo, args)
+	}
+	return "", nil
+}
+
+// attachmentCountWithheldAllowed is the form an attachment count of one
+// meeting or past meeting takes when the meeting is set to "Invited guests
+// only".
+const attachmentCountWithheldAllowed = "for a meeting set to \"Invited guests only\", parent=meeting:<id> or past_meeting:<id> only when you organize it or are invited to it"
+
+// attachmentParentCountGate refuses an attachment count whose parent is one
+// meeting or past meeting whose attachments the caller is not shown.
+//
+// Known gap: the attachments of a meeting set to "Invited guests only" are
+// shown only with full access, as LFX Self Serve shows them (see
+// pastMeetingMaterialsWithheld and meetingMaterialsWithheld). Remove when the
+// meeting service applies the setting.
+func attachmentParentCountGate(ctx context.Context, clients *lfxv2.Clients, tokenInfo *auth.TokenInfo, args CountLFXResourcesArgs) (string, error) {
+	var withheld map[string]bool
+	var id string
+	var err error
+	switch {
+	case args.Type == pastMeetingAttachmentResourceType && strings.HasPrefix(args.Parent, "past_meeting:"):
+		id = strings.TrimPrefix(args.Parent, "past_meeting:")
+		withheld, err = withheldPastMeetings(ctx, clients, tokenInfo, []string{id})
+	case args.Type == meetingAttachmentResourceType && strings.HasPrefix(args.Parent, "meeting:"):
+		id = strings.TrimPrefix(args.Parent, "meeting:")
+		withheld, err = meetingMaterialsWithheld(ctx, clients, tokenInfo, []string{id})
+	default:
+		return "", nil
+	}
+	if err != nil {
+		return "", err
+	}
+	if id != "" && withheld[id] {
+		return countRefusal(args.Type, attachmentCountWithheldAllowed), nil
 	}
 	return "", nil
 }

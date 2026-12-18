@@ -647,6 +647,24 @@ attachment is first found in the query service by its uid tag, which gives
 its parent and so the route to call. Nothing is read when the caller cannot
 see the record.
 
+The materials of a meeting set to "Invited guests only" (`restricted`) follow
+LFX Self Serve's screen, not only the index: without full view they are shown
+only to a caller with full access to that meeting, as Self Serve decides it
+(`hasMeetingFullAccess`, and `checkPastMeetingAccess` on its server). For a
+past meeting that is an organizer, a host, invitee or attendee, a member of
+one of its committees, or a registrant of its meeting; for an upcoming
+meeting an organizer or a registrant. The rule lives in
+`meeting_material_access.go` and is a known gap (below): `get_past_meeting`
+then lists no recording, transcript or materials, with the same notes as for
+none visible; `read_meeting_material` answers as for a material not visible
+(the transcript with the route's 404 text); `search_past_meeting_summaries`
+and `search_meeting_attachments` return an empty page for such a meeting
+named, and drop its records from a project page; and `count_lfx_resources`
+refuses an attachment count of one such meeting. A meeting that is not
+restricted, a caller with full view, and a meeting whose record the caller
+cannot read are not narrowed; a failed check fails closed with
+`peopleVisibilityUnavailableMessage`.
+
 ### Tool Annotations
 
 All tools should include a `mcp.ToolAnnotations` struct to provide metadata hints to MCP clients (e.g., Claude). Annotations help clients decide how to present tools and whether to confirm before calling them.

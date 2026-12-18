@@ -67,6 +67,7 @@ var attachmentPeopleFields = []string{"created_by", "updated_by", "file_uploaded
 func attachmentSearchRequest(ctx context.Context, t *testing.T, pageBody string, args SearchMeetingAttachmentsArgs) (*mcp.CallToolResult, resourceSearchResult, stubAPIRequest) {
 	t.Helper()
 	api := setupMeetingLookupTest(t)
+	answerMeetingRecordsEmpty(api)
 	api.Respond(resourcesPath, pageBody)
 	res, out, err := handleSearchMeetingAttachments(ctx, stubCallToolRequest(), args)
 	if err != nil {
@@ -75,7 +76,7 @@ func attachmentSearchRequest(ctx context.Context, t *testing.T, pageBody string,
 	if res.IsError {
 		t.Fatalf("unexpected error result: %s", allResultText(t, res))
 	}
-	reqs := api.RequestsTo(resourcesPath)
+	reqs := api.materialRequests()
 	if len(reqs) != 1 {
 		t.Fatalf("expected one query request, got %d", len(reqs))
 	}
@@ -412,6 +413,7 @@ func TestSearchMeetingAttachments_Warnings(t *testing.T) {
 // status mapping and that a failed call publishes no structured content.
 func TestSearchMeetingAttachments_UpstreamErrorIsFriendly(t *testing.T) {
 	api := setupMeetingLookupTest(t)
+	answerMeetingRecordsEmpty(api)
 	api.RespondStatus(resourcesPath, http.StatusForbidden, `{"message":"forbidden"}`)
 	res, out, err := handleSearchMeetingAttachments(context.Background(), stubCallToolRequest(), SearchMeetingAttachmentsArgs{MeetingKind: "upcoming", MeetingID: "77777777777"})
 	if err == nil || !strings.Contains(err.Error(), accessDeniedMessage) {

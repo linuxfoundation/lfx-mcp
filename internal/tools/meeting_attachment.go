@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"fmt"
 
+	"github.com/linuxfoundation/lfx-mcp/internal/lfxv2"
 	querysvc "github.com/linuxfoundation/lfx-v2-query-service/gen/query_svc"
 	"github.com/modelcontextprotocol/go-sdk/auth"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -147,10 +148,28 @@ func resolveAttachmentQuery(args SearchMeetingAttachmentsArgs) (attachmentQuery,
 	return q, ""
 }
 
+// attachmentParentWithheld reports whether the meeting or past meeting the
+// arguments name is one whose attachments the caller is not shown (see
+// meetingMaterialsWithheld). A project search names none and is never
+// withheld here.
+func attachmentParentWithheld(ctx context.Context, clients *lfxv2.Clients, tokenInfo *auth.TokenInfo, args SearchMeetingAttachmentsArgs) (bool, error) {
+	switch {
+	case args.PastMeetingID != "":
+		withheld, err := withheldPastMeetings(ctx, clients, tokenInfo, []string{args.PastMeetingID})
+		return withheld[args.PastMeetingID], err
+	case args.MeetingID != "":
+		withheld, err := meetingMaterialsWithheld(ctx, clients, tokenInfo, []string{args.MeetingID})
+		return withheld[args.MeetingID], err
+	}
+	return false, nil
+}
+
 // handleSearchMeetingAttachments implements the search_meeting_attachments
 // tool logic. The query service admits an attachment on the viewer relation
-// of its parent meeting or past meeting, as LFX Self Serve lists them; the
-// handler adds no access logic of its own and only removes fields.
+// of its parent meeting or past meeting; the handler removes fields and, for
+// a caller without full view, the attachments of a meeting set to "Invited
+// guests only" that the caller has no full access to, as LFX Self Serve
+// shows them.
 func handleSearchMeetingAttachments(ctx context.Context, req *mcp.CallToolRequest, args SearchMeetingAttachmentsArgs) (*mcp.CallToolResult, resourceSearchResult, error) {
 	logger := newToolLogger(ctx, req)
 
@@ -216,14 +235,47 @@ func handleSearchMeetingAttachments(ctx context.Context, req *mcp.CallToolReques
 		"page_size", pageSize,
 	)
 
-	result, err := clients.QuerySvc.QueryResources(ctx, payload)
+	// Known gap: the attachments of a meeting set to "Invited guests only"
+	// are shown only with full access, as LFX Self Serve shows them (see
+	// pastMeetingMaterialsWithheld and meetingMaterialsWithheld). A meeting
+	// named is decided before the query, and one withheld is answered with an
+	// empty page, as one with no attachment visible; a project search drops
+	// the withheld meetings' attachments from the page it reads.
+	fullView := HasFullView(ctx)
+	withheld, err := attachmentParentWithheld(ctx, clients, tokenInfo, args)
 	if err != nil {
-		logger.ErrorContext(ctx, "QueryResources failed", "error", err)
-		return nil, resourceSearchResult{}, toolError(friendlyAPIError("failed to search meeting attachments", err))
+		logger.ErrorContext(ctx, "checking access to the meeting's attachments failed", "error", err)
+		return nil, resourceSearchResult{}, toolError(peopleVisibilityUnavailableMessage)
+	}
+
+	result := &querysvc.QueryResourcesResult{}
+	if !withheld {
+		result, err = clients.QuerySvc.QueryResources(ctx, payload)
+		if err != nil {
+			logger.ErrorContext(ctx, "QueryResources failed", "error", err)
+			return nil, resourceSearchResult{}, toolError(friendlyAPIError("failed to search meeting attachments", err))
+		}
+	}
+
+	if !fullView && args.MeetingID == "" && args.PastMeetingID == "" {
+		var parentField string
+		var drop map[string]bool
+		if args.MeetingKind == meetingKindPast {
+			parentField = "meeting_and_occurrence_id"
+			drop, err = withheldPastMeetings(ctx, clients, tokenInfo, dataStrings(result.Resources, parentField))
+		} else {
+			parentField = "meeting_id"
+			drop, err = meetingMaterialsWithheld(ctx, clients, tokenInfo, dataStrings(result.Resources, parentField))
+		}
+		if err != nil {
+			logger.ErrorContext(ctx, "checking access to the attachments' meetings failed", "error", err)
+			return nil, resourceSearchResult{}, toolError(peopleVisibilityUnavailableMessage)
+		}
+		result.Resources = dropWithheldResources(result.Resources, parentField, drop)
 	}
 
 	trimResourcesData(result.Resources, dropAttachmentFields)
-	if !HasFullView(ctx) {
+	if !fullView {
 		trimResourcesData(result.Resources, trimAttachmentPeopleFields)
 	}
 

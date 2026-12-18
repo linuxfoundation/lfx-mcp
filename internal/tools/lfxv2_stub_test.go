@@ -73,6 +73,30 @@ type stubLFXAPI struct {
 	accessGrants map[string]bool
 	accessStatus int
 	accessBodies [][]string
+
+	// typeResponses answers every query-service request whose type
+	// parameter is a key, ahead of the queue (see RespondByType).
+	typeResponses map[string]stubAPIResponse
+}
+
+// RespondByType answers every query-service request for resourceType with a
+// 200 and body, ahead of any queued response, so a lookup of one record type
+// does not take a page queued for another.
+func (s *stubLFXAPI) RespondByType(resourceType, body string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.typeResponses == nil {
+		s.typeResponses = map[string]stubAPIResponse{}
+	}
+	s.typeResponses[resourceType] = stubAPIResponse{Status: http.StatusOK, Body: body}
+}
+
+// answerMeetingRecordsEmpty makes every v1_meeting and v1_past_meeting
+// query read no record: the materials rule then finds no meeting set to
+// "Invited guests only" and narrows nothing.
+func answerMeetingRecordsEmpty(s *stubLFXAPI) {
+	s.RespondByType(meetingResourceType, emptyResourcePage)
+	s.RespondByType(pastMeetingResourceType, emptyResourcePage)
 }
 
 // accessCheckPath is the V2 access-check route.
@@ -163,8 +187,11 @@ func (s *stubLFXAPI) serve(w http.ResponseWriter, r *http.Request) {
 	s.reqs = append(s.reqs, seen)
 	queue := s.queues[r.URL.Path]
 	handler := s.handlers[r.Method+" "+r.URL.Path]
+	typed, isTyped := s.typeResponses[r.URL.Query().Get("type")]
 	var resp stubAPIResponse
 	switch {
+	case isTyped && r.URL.Path == resourcesPath:
+		resp = typed
 	case len(queue) > 0:
 		resp = queue[0]
 		s.queues[r.URL.Path] = queue[1:]
@@ -233,6 +260,18 @@ func (s *stubLFXAPI) Requests() []stubAPIRequest {
 	defer s.mu.Unlock()
 	out := make([]stubAPIRequest, len(s.reqs))
 	copy(out, s.reqs)
+	return out
+}
+
+// materialRequests returns the query-service requests that are not a read of
+// a v1_meeting or v1_past_meeting record: those the materials rule makes.
+func (s *stubLFXAPI) materialRequests() []stubAPIRequest {
+	var out []stubAPIRequest
+	for _, r := range s.RequestsTo(resourcesPath) {
+		if t := r.Query.Get("type"); t != meetingResourceType && t != pastMeetingResourceType {
+			out = append(out, r)
+		}
+	}
 	return out
 }
 

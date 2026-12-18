@@ -8,6 +8,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"log/slog"
 
 	"github.com/linuxfoundation/lfx-mcp/internal/lfxv2"
 	meetingservice "github.com/linuxfoundation/lfx-v2-meeting-service/gen/meeting_service"
@@ -867,15 +868,47 @@ func handleSearchPastMeetingSummaries(ctx context.Context, req *mcp.CallToolRequ
 		"page_size", pageSize,
 	)
 
+	// Known gap: the summaries of a meeting set to "Invited guests only" are
+	// shown only with full access, as LFX Self Serve shows them (see
+	// pastMeetingMaterialsWithheld). A past meeting named is decided before
+	// the query, and one withheld is answered with an empty page, as one with
+	// no summary visible; a wider search drops the withheld past meetings'
+	// summaries from the page it reads.
+	fullView := HasFullView(ctx)
+	if !fullView && args.PastMeetingID != "" {
+		withheld, err := withheldPastMeetings(ctx, clients, tokenInfo, []string{args.PastMeetingID})
+		if err != nil {
+			logger.ErrorContext(ctx, "checking access to the past meeting's summaries failed", "error", err)
+			return nil, resourceSearchResult{}, toolError(peopleVisibilityUnavailableMessage)
+		}
+		if withheld[args.PastMeetingID] {
+			return summarySearchResponse(ctx, logger, args, &querysvc.QueryResourcesResult{}, pageSize)
+		}
+	}
+
 	result, err := clients.QuerySvc.QueryResources(ctx, payload)
 	if err != nil {
 		logger.ErrorContext(ctx, "QueryResources failed", "error", err)
 		return nil, resourceSearchResult{}, toolError(friendlyAPIError("failed to search past meeting summaries", err))
 	}
 
-	if !HasFullView(ctx) {
+	if !fullView {
+		if args.PastMeetingID == "" {
+			withheld, err := withheldPastMeetings(ctx, clients, tokenInfo, dataStrings(result.Resources, "meeting_and_occurrence_id"))
+			if err != nil {
+				logger.ErrorContext(ctx, "checking access to the summaries' past meetings failed", "error", err)
+				return nil, resourceSearchResult{}, toolError(peopleVisibilityUnavailableMessage)
+			}
+			result.Resources = dropWithheldResources(result.Resources, "meeting_and_occurrence_id", withheld)
+		}
 		trimResourcesData(result.Resources, trimSummaryPeopleFields)
 	}
+
+	return summarySearchResponse(ctx, logger, args, result, pageSize)
+}
+
+// summarySearchResponse renders a search_past_meeting_summaries page.
+func summarySearchResponse(ctx context.Context, logger *slog.Logger, args SearchPastMeetingSummariesArgs, result *querysvc.QueryResourcesResult, pageSize int) (*mcp.CallToolResult, resourceSearchResult, error) {
 
 	out := newResourceSearchResult("past-meeting summaries", result, pageSize, args.PageToken != "")
 
@@ -1326,6 +1359,20 @@ func handleGetPastMeeting(ctx context.Context, req *mcp.CallToolRequest, args Ge
 	out := pastMeetingGetResult{Meeting: meeting}
 	var warnings []string
 
+	// Known gap: the materials of a meeting set to "Invited guests only" are
+	// shown only with full access, as LFX Self Serve shows them (see
+	// pastMeetingMaterialsWithheld). A past meeting whose materials are
+	// withheld reads as one with none visible: the same notes, no materials.
+	withheld, err := pastMeetingMaterialsWithheld(ctx, clients, tokenInfo, map[string]pastMeetingAccessDoc{args.UID: pastMeetingDocFromRecord(meeting)})
+	if err != nil {
+		logger.ErrorContext(ctx, "checking access to the past meeting's materials failed", "error", err, "uid", args.UID)
+		return nil, pastMeetingGetResult{}, toolError(peopleVisibilityUnavailableMessage)
+	}
+	if withheld[args.UID] {
+		warnings = append(warnings, pastMeetingChildNotVisibleNote("recording"), pastMeetingChildNotVisibleNote("transcript"))
+		return pastMeetingGetResponse(ctx, logger, args.UID, out, warnings)
+	}
+
 	// The recording/transcript objects live in the query-service index, scoped to
 	// the past_meeting parent ref. The input uid is the meeting_and_occurrence_id.
 	parentRef := "past_meeting:" + args.UID
@@ -1378,13 +1425,19 @@ func handleGetPastMeeting(ctx context.Context, req *mcp.CallToolRequest, args Ge
 		}
 	}
 
+	return pastMeetingGetResponse(ctx, logger, args.UID, out, warnings)
+}
+
+// pastMeetingGetResponse renders the get_past_meeting result: each warning
+// as its own text block, then the indented JSON of out.
+func pastMeetingGetResponse(ctx context.Context, logger *slog.Logger, uid string, out pastMeetingGetResult, warnings []string) (*mcp.CallToolResult, pastMeetingGetResult, error) {
 	prettyJSON, err := json.MarshalIndent(out, "", "  ")
 	if err != nil {
 		logger.ErrorContext(ctx, "failed to marshal past meeting result", "error", err)
 		return nil, pastMeetingGetResult{}, toolError(fmt.Sprintf("Error: failed to format result: %v", err))
 	}
 
-	logger.InfoContext(ctx, "get past meeting succeeded", "uid", args.UID)
+	logger.InfoContext(ctx, "get past meeting succeeded", "uid", uid)
 
 	content := []mcp.Content{}
 	for _, w := range warnings {

@@ -41,7 +41,7 @@ const (
 )
 
 // materialListPageSize is how many records of one kind a materials list reads.
-// A list that has more says so and points to search_meeting_attachments.
+// A list that has more says so.
 const materialListPageSize = 50
 
 // meetingMaterial is one item of a materials list. Record carries an
@@ -62,7 +62,7 @@ type meetingMaterial struct {
 // materialListTruncatedNote is the warning a materials list adds when a
 // source holds more records than it reads.
 func materialListTruncatedNote(what string) string {
-	return fmt.Sprintf("NOTE: this past meeting has more %s than are listed here; use search_meeting_attachments to page through them.", what)
+	return fmt.Sprintf("NOTE: this past meeting has more %s than are listed here; only the first %d are shown.", what, materialListPageSize)
 }
 
 // stringField returns data[key] as a string, or "".
@@ -238,7 +238,7 @@ func fetchPastMeetingMaterials(ctx context.Context, tokenInfo *auth.TokenInfo, u
 	if more {
 		// The series is read whole and filtered here, so attachments of this
 		// occurrence may be among those not read.
-		warnings = append(warnings, "NOTE: the meeting series has more attachments than were read, so some series-wide or occurrence attachments may be missing here; use search_meeting_attachments to page through them.")
+		warnings = append(warnings, "NOTE: the meeting series has more attachments than were read, so some series-wide or occurrence attachments may be missing here.")
 	}
 	return materials, warnings
 }
@@ -247,7 +247,7 @@ func fetchPastMeetingMaterials(ctx context.Context, tokenInfo *auth.TokenInfo, u
 // read_meeting_material tool.
 type ReadMeetingMaterialArgs struct {
 	Kind        string `json:"kind" jsonschema:"(required) transcript, summary or attachment"`
-	MaterialUID string `json:"material_uid" jsonschema:"(required) for a transcript, the past meeting's uid; for a summary or an attachment, the material_uid that get_past_meeting or search_meeting_attachments lists"`
+	MaterialUID string `json:"material_uid" jsonschema:"(required) for a transcript, the past meeting's uid; for a summary or an attachment, the material_uid that get_past_meeting lists"`
 	Offset      int    `json:"offset,omitempty" jsonschema:"Where to start: pass the next_offset of the previous page (default 0)"`
 	Limit       int    `json:"limit,omitempty" jsonschema:"A smaller page than the default (the meeting service sets the default and the maximum)"`
 }
@@ -283,7 +283,7 @@ func materialNotVisibleText(kind, uid string) string {
 func RegisterReadMeetingMaterial(server *mcp.Server) {
 	mcp.AddTool(server, &mcp.Tool{
 		Name:        "read_meeting_material",
-		Description: "Read one page of a past meeting's transcript (kind transcript, material_uid the past meeting's UID), AI summary or file attachment (PDF, Word, PowerPoint, text), by the kind and material_uid get_past_meeting or search_meeting_attachments list. Returns what LFX Self Serve shows you. For the next page pass next_offset as offset.",
+		Description: "Read one page of a past meeting's transcript (kind transcript, material_uid the past meeting's UID), AI summary or file attachment (PDF, Word, PowerPoint, text), by the kind and material_uid get_past_meeting lists. Returns what LFX Self Serve shows you. For the next page pass next_offset as offset.",
 		Annotations: &mcp.ToolAnnotations{
 			Title:        "Read Meeting Material",
 			ReadOnlyHint: true,

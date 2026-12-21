@@ -581,7 +581,7 @@ func assertSummaryPeopleTrimmed(t *testing.T, data map[string]any) {
 func TestSummaries_PeopleFieldsFollowFullView(t *testing.T) {
 	t.Run("search without full view", func(t *testing.T) {
 		api := setupMeetingLookupTest(t)
-		answerMeetingRecordsEmpty(api)
+		answerMeetingRecordsOpen(api)
 		api.Respond(resourcesPath, page([]string{summaryDocWithParent}, ""))
 		res, out, err := handleSearchPastMeetingSummaries(context.Background(), stubCallToolRequest(), SearchPastMeetingSummariesArgs{ProjectUID: "P1"})
 		if err != nil {
@@ -592,7 +592,7 @@ func TestSummaries_PeopleFieldsFollowFullView(t *testing.T) {
 	})
 	t.Run("search with full view", func(t *testing.T) {
 		api := setupMeetingLookupTest(t)
-		answerMeetingRecordsEmpty(api)
+		answerMeetingRecordsOpen(api)
 		api.Respond(resourcesPath, page([]string{summaryDoc}, ""))
 		_, out, err := handleSearchPastMeetingSummaries(fullViewCtx(), stubCallToolRequest(), SearchPastMeetingSummariesArgs{ProjectUID: "P1"})
 		if err != nil || out.Resources[0].Data["zoom_meeting_host_email"] != "host@example.test" {
@@ -601,7 +601,7 @@ func TestSummaries_PeopleFieldsFollowFullView(t *testing.T) {
 	})
 	t.Run("get without full view", func(t *testing.T) {
 		api := setupMeetingLookupTest(t)
-		answerMeetingRecordsEmpty(api)
+		answerMeetingRecordsOpen(api)
 		api.Respond(resourcesPath, page([]string{summaryDocWithParent}, ""))
 		res, _, err := handleReadMeetingMaterial(context.Background(), stubCallToolRequest(), ReadMeetingMaterialArgs{Kind: "summary", MaterialUID: "sum-1"})
 		if err != nil {

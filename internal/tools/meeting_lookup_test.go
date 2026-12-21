@@ -105,7 +105,7 @@ func TestGetMeeting_LooksUpByMeetingIDTag(t *testing.T) {
 
 func TestReadMeetingMaterial_SummaryLooksUpBySummaryIDTag(t *testing.T) {
 	api := setupMeetingLookupTest(t)
-	answerMeetingRecordsEmpty(api)
+	answerMeetingRecordsOpen(api)
 	api.Respond(resourcesPath, singleResourcePage("v1_past_meeting_summary", "summary-1", `{"id": "summary-1", "meeting_and_occurrence_id": "pm-1", "content": "notes"}`))
 
 	res, _, err := handleReadMeetingMaterial(context.Background(), stubCallToolRequest(), ReadMeetingMaterialArgs{Kind: "summary", MaterialUID: "summary-1"})

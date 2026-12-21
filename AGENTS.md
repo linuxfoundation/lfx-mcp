@@ -647,29 +647,31 @@ attachment is first found in the query service by its uid tag, which gives
 its parent and so the route to call. Nothing is read when the caller cannot
 see the record.
 
-The materials of a meeting set to "Invited guests only" (`restricted`) follow
-LFX Self Serve's screen, not only the index: without full view they are shown
-only to a caller with full access to that meeting, with the relations Self
-Serve checks (`hasMeetingFullAccess`, and `checkPastMeetingAccess` on its
-server). Only that setting narrows: a meeting that is not restricted, public
-or private, is not narrowed by this rule. For a
-past meeting that is an organizer, a host, invitee or attendee, a member of
-one of its committees, or a registrant of its meeting; for an upcoming
-meeting an organizer or a registrant. The rule lives in
-`meeting_material_access.go` and is a known gap (above): `get_past_meeting`
-then lists no recording, transcript or materials, with the same notes as for
-none visible, and lists the series' attachments only when the meeting itself
-is not withheld; `read_meeting_material` answers as for a material not visible
-(the transcript with the route's 404 text); `search_past_meeting_summaries`
-and `search_meeting_attachments` return an empty page for such a meeting
-named, and drop its records from a project page; and `count_lfx_resources`
-refuses an attachment count that names such a meeting (its parent, or a
+Without full view, a meeting's materials (recording, transcript, AI summary,
+attachments) follow LFX Self Serve's screen, not only the index, in two
+ways. A meeting set to "Invited guests only" (`restricted`) shows them only
+to a caller with full access to it, with the relations Self Serve checks
+(`hasMeetingFullAccess`, and `checkPastMeetingAccess` on its server): for a
+past meeting an organizer, a host, invitee or attendee, a member of one of
+its committees, or a registrant of its meeting; for an upcoming meeting an
+organizer or a registrant. And a meeting whose record the caller cannot read
+(an index lag included) shows none, as Self Serve shows a meeting's
+materials only to a caller with full access to it. A meeting the caller can
+read that is not restricted, public or private, is not narrowed by this
+rule. The rule lives in `meeting_material_access.go` and is a known gap
+(above): `get_past_meeting` then lists no recording, transcript or
+materials, with the same notes as for none visible, and lists the series'
+attachments only when the meeting itself is not withheld;
+`read_meeting_material` answers as for a material not visible (the
+transcript with the route's 404 text); `search_past_meeting_summaries` and
+`search_meeting_attachments` return an empty page for such a meeting named,
+and drop its records from a project page; and `count_lfx_resources` refuses
+an attachment count that names such a meeting (its parent, or a
 `meeting_id` or `meeting_and_occurrence_id` term), worded as the registrant
-count's refusal. A meeting that is not restricted, a caller with full view,
-and a meeting whose record the caller cannot read are not narrowed; a
-material record without its parent's id (which the indexer contract always
-publishes) is not shown without full view; a
-failed check fails closed with `peopleVisibilityUnavailableMessage`.
+count's refusal. A caller with full view is not narrowed; a material record
+without its parent's id (which the indexer contract always publishes) is not
+shown without full view; a failed check fails closed with
+`peopleVisibilityUnavailableMessage`.
 
 ### Tool Annotations
 

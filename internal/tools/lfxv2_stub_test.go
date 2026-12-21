@@ -76,27 +76,49 @@ type stubLFXAPI struct {
 
 	// typeResponses answers every query-service request whose type
 	// parameter is a key, ahead of the queue (see RespondByType).
-	typeResponses map[string]stubAPIResponse
+	typeResponses map[string]func(stubAPIRequest) stubAPIResponse
 }
 
 // RespondByType answers every query-service request for resourceType with a
 // 200 and body, ahead of any queued response, so a lookup of one record type
 // does not take a page queued for another.
 func (s *stubLFXAPI) RespondByType(resourceType, body string) {
+	s.RespondByTypeFunc(resourceType, func(stubAPIRequest) stubAPIResponse {
+		return stubAPIResponse{Status: http.StatusOK, Body: body}
+	})
+}
+
+// RespondByTypeFunc is RespondByType with the answer built from the request.
+func (s *stubLFXAPI) RespondByTypeFunc(resourceType string, fn func(stubAPIRequest) stubAPIResponse) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.typeResponses == nil {
-		s.typeResponses = map[string]stubAPIResponse{}
+		s.typeResponses = map[string]func(stubAPIRequest) stubAPIResponse{}
 	}
-	s.typeResponses[resourceType] = stubAPIResponse{Status: http.StatusOK, Body: body}
+	s.typeResponses[resourceType] = fn
 }
 
-// answerMeetingRecordsEmpty makes every v1_meeting and v1_past_meeting
-// query read no record: the materials rule then finds no meeting set to
-// "Invited guests only" and narrows nothing.
-func answerMeetingRecordsEmpty(s *stubLFXAPI) {
-	s.RespondByType(meetingResourceType, emptyResourcePage)
-	s.RespondByType(pastMeetingResourceType, emptyResourcePage)
+// answerMeetingRecordsOpen makes every v1_meeting and v1_past_meeting query
+// read, for each id it asks for (a meeting_id tag, a
+// meeting_and_occurrence_id filter), a public record that is not set to
+// "Invited guests only": the materials rule then narrows nothing.
+func answerMeetingRecordsOpen(s *stubLFXAPI) {
+	echo := func(resourceType, param, prefix, idField string) {
+		s.RespondByTypeFunc(resourceType, func(r stubAPIRequest) stubAPIResponse {
+			var docs []string
+			for _, term := range r.Query[param] {
+				id, ok := strings.CutPrefix(term, prefix)
+				if !ok {
+					continue
+				}
+				docs = append(docs, `{"type": "`+resourceType+`", "id": "`+id+`", "data": {"`+idField+`": "`+id+`", "visibility": "public", "restricted": false}}`)
+			}
+			body, _ := json.Marshal(map[string]any{"resources": json.RawMessage("[" + strings.Join(docs, ",") + "]")})
+			return stubAPIResponse{Status: http.StatusOK, Body: string(body)}
+		})
+	}
+	echo(meetingResourceType, "tags", meetingIDTagPrefix, "id")
+	echo(pastMeetingResourceType, "filters_or", "meeting_and_occurrence_id:", "meeting_and_occurrence_id")
 }
 
 // accessCheckPath is the V2 access-check route.
@@ -191,7 +213,10 @@ func (s *stubLFXAPI) serve(w http.ResponseWriter, r *http.Request) {
 	var resp stubAPIResponse
 	switch {
 	case isTyped && r.URL.Path == resourcesPath:
-		resp = typed
+		// Run it outside the lock, as a handler is.
+		s.mu.Unlock()
+		resp = typed(seen)
+		s.mu.Lock()
 	case len(queue) > 0:
 		resp = queue[0]
 		s.queues[r.URL.Path] = queue[1:]

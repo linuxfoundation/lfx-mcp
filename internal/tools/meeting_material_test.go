@@ -58,7 +58,7 @@ func (f *fakeMaterialText) AttachmentText(_ context.Context, past bool, parentID
 func setupMaterialReadTest(t *testing.T) *stubLFXAPI {
 	t.Helper()
 	api := setupMeetingLookupTest(t)
-	answerMeetingRecordsEmpty(api)
+	answerMeetingRecordsOpen(api)
 	return api
 }
 
@@ -76,7 +76,7 @@ func useFakeMaterialText(t *testing.T, f *fakeMaterialText) {
 // no people fields.
 func TestGetPastMeeting_ListsMaterials(t *testing.T) {
 	api := setupMeetingLookupTest(t)
-	answerMeetingRecordsEmpty(api)
+	answerMeetingRecordsOpen(api)
 	api.Respond("/itx/past_meetings/past-1", pastMeetingWithSeriesBody)
 	api.Respond(resourcesPath, singleResourcePage("v1_past_meeting_recording", "rec-1", `{"uid": "rec-1"}`))
 	api.Respond(resourcesPath, singleResourcePage("v1_past_meeting_transcript", "past-1", `{"id": "past-1"}`))

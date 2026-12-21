@@ -457,7 +457,7 @@ func TestSearchMeetingAttachments_RestrictedMeeting(t *testing.T) {
 		t.Helper()
 		api := setupMeetingLookupTest(t)
 		api.RespondByType(pastMeetingResourceType, page([]string{pastMeetingIndexDoc("past-1", true), pastMeetingIndexDoc("past-2", false)}, ""))
-		api.RespondByType(meetingResourceType, page([]string{meetingIndexDoc("m-1", true)}, ""))
+		api.RespondByType(meetingResourceType, page([]string{meetingIndexDoc("m-1", true), meetingIndexDoc("m-2", false)}, ""))
 		api.RespondByType(meetingRegistrantResourceType, emptyResourcePage)
 		api.GrantRelations()
 		return api
@@ -592,7 +592,7 @@ func TestCountLFXResources_RestrictedMeetingAttachments(t *testing.T) {
 func TestMeetingMaterials_UndecidableRecords(t *testing.T) {
 	t.Run("a summary without its past meeting's id is not read", func(t *testing.T) {
 		api := setupMeetingLookupTest(t)
-		answerMeetingRecordsEmpty(api)
+		answerMeetingRecordsOpen(api)
 		api.Respond(resourcesPath, singleResourcePage(pastMeetingSummaryResourceType, "sum-1", `{"id": "sum-1", "content": "notes"}`))
 		_, _, err := handleReadMeetingMaterial(context.Background(), stubCallToolRequest(), ReadMeetingMaterialArgs{Kind: "summary", MaterialUID: "sum-1"})
 		if err == nil || err.Error() != "Error: "+materialNotVisibleText("summary", "sum-1") {
@@ -601,7 +601,7 @@ func TestMeetingMaterials_UndecidableRecords(t *testing.T) {
 	})
 	t.Run("a search drops a record without its parent id", func(t *testing.T) {
 		api := setupMeetingLookupTest(t)
-		answerMeetingRecordsEmpty(api)
+		answerMeetingRecordsOpen(api)
 		api.Respond(resourcesPath, page([]string{
 			`{"type": "v1_past_meeting_summary", "id": "sum-1", "data": {"id": "sum-1", "content": "a"}}`,
 			`{"type": "v1_past_meeting_summary", "id": "sum-2", "data": {"id": "sum-2", "meeting_and_occurrence_id": "past-2", "content": "b"}}`,
@@ -611,17 +611,48 @@ func TestMeetingMaterials_UndecidableRecords(t *testing.T) {
 			t.Errorf("only sum-2: %v %+v", err, out)
 		}
 	})
-	t.Run("a past meeting whose record the caller cannot read is not narrowed", func(t *testing.T) {
+	unreadable := func(t *testing.T) *stubLFXAPI {
+		t.Helper()
 		api := setupMeetingLookupTest(t)
-		answerMeetingRecordsEmpty(api)
+		api.RespondByType(pastMeetingResourceType, emptyResourcePage)
+		api.RespondByType(meetingResourceType, emptyResourcePage)
 		api.GrantRelations()
+		return api
+	}
+	t.Run("the transcript of a past meeting the caller cannot read is not read", func(t *testing.T) {
+		api := unreadable(t)
 		fake := &fakeMaterialText{transcript: &transcriptPage{TotalTurns: 1}}
 		useFakeMaterialText(t, fake)
-		if _, _, err := handleReadMeetingMaterial(context.Background(), stubCallToolRequest(), ReadMeetingMaterialArgs{Kind: "transcript", MaterialUID: "past-1"}); err != nil {
-			t.Fatal(err)
+		_, _, err := handleReadMeetingMaterial(context.Background(), stubCallToolRequest(), ReadMeetingMaterialArgs{Kind: "transcript", MaterialUID: "past-1"})
+		if err == nil || err.Error() != "Error: "+accessDeniedMessage {
+			t.Errorf("the route's 404 text: %v", err)
 		}
-		if len(fake.transcriptCalls) != 1 || len(api.AccessCheckBodies()) != 0 {
-			t.Errorf("the meeting service decides: calls %v, checks %v", fake.transcriptCalls, api.AccessCheckBodies())
+		if len(fake.transcriptCalls) != 0 || len(api.AccessCheckBodies()) != 0 {
+			t.Errorf("nothing read, nothing checked: calls %v, checks %v", fake.transcriptCalls, api.AccessCheckBodies())
+		}
+	})
+	t.Run("a summary of a past meeting the caller cannot read is not shown", func(t *testing.T) {
+		api := unreadable(t)
+		api.Respond(resourcesPath, singleResourcePage(pastMeetingSummaryResourceType, "sum-1", `{"id": "sum-1", "meeting_and_occurrence_id": "past-1", "content": "notes"}`))
+		_, _, err := handleReadMeetingMaterial(context.Background(), stubCallToolRequest(), ReadMeetingMaterialArgs{Kind: "summary", MaterialUID: "sum-1"})
+		if err == nil || err.Error() != "Error: "+materialNotVisibleText("summary", "sum-1") {
+			t.Errorf("got %v", err)
+		}
+		api.Respond(resourcesPath, singleResourcePage(pastMeetingSummaryResourceType, "sum-1", `{"id": "sum-1", "meeting_and_occurrence_id": "past-1", "content": "notes"}`))
+		_, out, err := handleSearchPastMeetingSummaries(context.Background(), stubCallToolRequest(), SearchPastMeetingSummariesArgs{ProjectUID: "p-1"})
+		if err != nil || len(out.Resources) != 0 {
+			t.Errorf("dropped from a project page: %v %+v", err, out)
+		}
+	})
+	t.Run("an attachment of a meeting the caller cannot read is not read", func(t *testing.T) {
+		api := unreadable(t)
+		fake := &fakeMaterialText{attachment: &attachmentTextPage{Text: "x"}}
+		useFakeMaterialText(t, fake)
+		api.Respond(resourcesPath, emptyResourcePage)
+		api.Respond(resourcesPath, singleResourcePage(meetingAttachmentResourceType, "ma-1", `{"uid": "ma-1", "meeting_id": "m-1"}`))
+		_, _, err := handleReadMeetingMaterial(context.Background(), stubCallToolRequest(), ReadMeetingMaterialArgs{Kind: "attachment", MaterialUID: "ma-1"})
+		if err == nil || err.Error() != "Error: "+materialNotVisibleText("attachment", "ma-1") || len(fake.attachmentCalls) != 0 {
+			t.Errorf("got %v, calls %v", err, fake.attachmentCalls)
 		}
 	})
 	t.Run("full view reads a summary without its parent id", func(t *testing.T) {

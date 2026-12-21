@@ -241,6 +241,9 @@ func handleSearchMeetingAttachments(ctx context.Context, req *mcp.CallToolReques
 	// named is decided before the query, and one withheld is answered with an
 	// empty page, as one with no attachment visible; a project search drops
 	// the withheld meetings' attachments from the page it reads.
+	// Self Serve applies it in hasMeetingFullAccess and
+	// checkPastMeetingAccess; remove it with the gap in
+	// meeting_material_access.go.
 	fullView := HasFullView(ctx)
 	withheld, err := attachmentParentWithheld(ctx, clients, tokenInfo, args)
 	if err != nil {

@@ -207,6 +207,9 @@ func fetchPastMeetingMaterials(ctx context.Context, tokenInfo *auth.TokenInfo, u
 	// read_meeting_material and search_meeting_attachments decide them (see
 	// meetingMaterialsWithheld). Withheld, they are not listed, as none
 	// visible; a failed check lists none, with a warning.
+	// Self Serve applies it in hasMeetingFullAccess and
+	// checkPastMeetingAccess; remove it with the gap in
+	// meeting_material_access.go.
 	withheld, err := meetingMaterialsWithheld(ctx, meetingConfig.Clients, tokenInfo, []string{meetingID})
 	if err != nil {
 		warnings = append(warnings, "WARNING: meeting series attachments unavailable - "+strings.TrimPrefix(peopleVisibilityUnavailableMessage, "Error: "))
@@ -404,6 +407,9 @@ func readSummaryMaterial(ctx context.Context, tokenInfo *auth.TokenInfo, uid str
 	// Known gap: the summary of a meeting set to "Invited guests only" is
 	// shown only with full access (see pastMeetingMaterialsWithheld); one
 	// withheld reads as one not visible.
+	// Self Serve applies it in hasMeetingFullAccess and
+	// checkPastMeetingAccess; remove it with the gap in
+	// meeting_material_access.go.
 	if err := pastMeetingMaterialWithheld(ctx, tokenInfo, stringField(data, "meeting_and_occurrence_id"), errMaterialNotVisible); err != nil {
 		return "", err
 	}
@@ -431,6 +437,9 @@ func readTranscriptMaterial(ctx context.Context, tokenInfo *auth.TokenInfo, past
 	// Known gap: the transcript of a meeting set to "Invited guests only" is
 	// shown only with full access (see pastMeetingMaterialsWithheld); one
 	// withheld reads as the transcript route's 404.
+	// Self Serve applies it in hasMeetingFullAccess and
+	// checkPastMeetingAccess; remove it with the gap in
+	// meeting_material_access.go.
 	if err := pastMeetingMaterialWithheld(ctx, tokenInfo, pastMeetingID, errTranscriptWithheld); err != nil {
 		return "", err
 	}
@@ -452,6 +461,9 @@ func readAttachmentMaterial(ctx context.Context, tokenInfo *auth.TokenInfo, atta
 	// Known gap: the attachments of a meeting set to "Invited guests only"
 	// are shown only with full access (see pastMeetingMaterialsWithheld and
 	// meetingMaterialsWithheld); one withheld reads as one not visible.
+	// Self Serve applies it in hasMeetingFullAccess and
+	// checkPastMeetingAccess; remove it with the gap in
+	// meeting_material_access.go.
 	if past {
 		err = pastMeetingMaterialWithheld(ctx, tokenInfo, parentID, errMaterialNotVisible)
 	} else {

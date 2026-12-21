@@ -520,8 +520,9 @@ const attachmentCountWithheldAllowed = "parent=meeting:<id> or past_meeting:<id>
 //
 // Known gap: the attachments of a meeting set to "Invited guests only" are
 // shown only with full access, as LFX Self Serve shows them (see
-// pastMeetingMaterialsWithheld and meetingMaterialsWithheld). Remove when the
-// meeting service applies the setting.
+// pastMeetingMaterialsWithheld and meetingMaterialsWithheld). Self Serve
+// applies it in hasMeetingFullAccess and checkPastMeetingAccess; remove it
+// with the gap in meeting_material_access.go.
 func attachmentParentCountGate(ctx context.Context, clients *lfxv2.Clients, tokenInfo *auth.TokenInfo, args CountLFXResourcesArgs) (string, error) {
 	meetingIDs, pastMeetingIDs := countNamedMeetings(args)
 	withheld, err := meetingMaterialsWithheld(ctx, clients, tokenInfo, meetingIDs)

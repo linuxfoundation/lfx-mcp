@@ -874,6 +874,9 @@ func handleSearchPastMeetingSummaries(ctx context.Context, req *mcp.CallToolRequ
 	// the query, and one withheld is answered with an empty page, as one with
 	// no summary visible; a wider search drops the withheld past meetings'
 	// summaries from the page it reads.
+	// Self Serve applies it in hasMeetingFullAccess and
+	// checkPastMeetingAccess; remove it with the gap in
+	// meeting_material_access.go.
 	fullView := HasFullView(ctx)
 	if !fullView && args.PastMeetingID != "" {
 		withheld, err := withheldPastMeetings(ctx, clients, tokenInfo, []string{args.PastMeetingID})
@@ -992,8 +995,7 @@ func handleGetPastMeetingResource(ctx context.Context, req *mcp.CallToolRequest,
 
 	// Without full view, the record follows what LFX Self Serve shows the
 	// caller (people_visibility_meetings.go): a participant record it does
-	// not show reads like one that is not visible at all; a summary keeps
-	// its content and loses the host and editor fields.
+	// not show reads like one that is not visible at all.
 	if !HasFullView(ctx) {
 		switch resourceType {
 		case pastMeetingParticipantResourceType:
@@ -1007,8 +1009,6 @@ func handleGetPastMeetingResource(ctx context.Context, req *mcp.CallToolRequest,
 				return errorResult(lookupNotVisibleMessage(resourceLabel, uid)), nil, nil
 			}
 			result.Resources[0] = shown[0]
-		case pastMeetingSummaryResourceType:
-			trimSummaryPeopleFields(result.Resources[0].Data)
 		}
 	}
 
@@ -1362,6 +1362,9 @@ func handleGetPastMeeting(ctx context.Context, req *mcp.CallToolRequest, args Ge
 	// shown only with full access, as LFX Self Serve shows them (see
 	// pastMeetingMaterialsWithheld). A past meeting whose materials are
 	// withheld reads as one with none visible: the same notes, no materials.
+	// Self Serve applies it in hasMeetingFullAccess and
+	// checkPastMeetingAccess; remove it with the gap in
+	// meeting_material_access.go.
 	withheld, err := pastMeetingMaterialsWithheld(ctx, clients, tokenInfo, map[string]pastMeetingAccessDoc{args.UID: pastMeetingDocFromRecord(meeting)})
 	if err != nil {
 		logger.ErrorContext(ctx, "checking access to the past meeting's materials failed", "error", err, "uid", args.UID)

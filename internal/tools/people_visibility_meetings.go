@@ -238,6 +238,11 @@ const (
 type pastMeetingAccessDoc struct {
 	public     bool
 	committees []string
+	// restricted and meetingID are read for the materials rule
+	// (meeting_material_access.go): the "Invited guests only" setting and
+	// the meeting the past meeting is an occurrence of.
+	restricted bool
+	meetingID  string
 }
 
 // participantViews decides the participantView of each past meeting ID
@@ -340,7 +345,11 @@ func pastMeetingAccessDocs(ctx context.Context, clients *lfxv2.Clients, ids []st
 					continue
 				}
 				restricted, _ := data["restricted"].(bool)
-				doc := pastMeetingAccessDoc{public: dataString(data, "visibility") == "public" && !restricted}
+				doc := pastMeetingAccessDoc{
+					public:     dataString(data, "visibility") == "public" && !restricted,
+					restricted: restricted,
+					meetingID:  dataString(data, "meeting_id"),
+				}
 				if uid := dataString(data, "committee_uid"); uid != "" {
 					doc.committees = append(doc.committees, uid)
 				}

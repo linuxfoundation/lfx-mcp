@@ -418,12 +418,12 @@ refused and nothing is written: upgrade the server and try again.
 | Tool                               | Description                                                             |
 |------------------------------------|-------------------------------------------------------------------------|
 | `search_past_meetings`             | Search past meetings; filter by project, committee, date range; only_mine for the past meetings the caller was invited to or attended, as in LFX Self Serve's My Meetings |
-| `get_past_meeting`                 | Get a past meeting by UID                                               |
+| `get_past_meeting`                 | Get a past meeting by UID, with its recording, transcript and a materials list (AI summary and attachments) |
 | `search_past_meeting_participants` | Search past meeting participants; filter by meeting, committee, project, date range (non-staff callers: per past meeting, or a date range), attended_only or organisation name; count_only returns record counts; people are de-duplicated by identity like LFX Self Serve (dedupe=false returns raw records) |
 | `get_past_meeting_participant`     | Get a past meeting participant by UID                                   |
 | `search_past_meeting_summaries`    | Search past meeting summaries; filter by meeting, project, name         |
-| `get_past_meeting_summary`         | Get a past meeting summary by UID                                       |
 | `search_meeting_attachments`       | Search files and links attached to upcoming or past meetings (meeting_kind); scoped to a meeting or a project; download links are not returned |
+| `read_meeting_material`            | Read one page of a past meeting's transcript, its AI summary or a file attachment's text (kind and material_uid as `get_past_meeting` lists them); paged by the meeting service with next_offset |
 
 ### Discord
 

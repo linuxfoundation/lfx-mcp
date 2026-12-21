@@ -295,7 +295,11 @@ func TestSearchTools_ErrorCarriesNoStructuredContent(t *testing.T) {
 		args     map[string]any
 	}{
 		{"search_meetings", setupMeetingLookupTest, func(s *mcp.Server) { RegisterSearchMeetings(s, false) }, map[string]any{"project_uid": "p"}},
-		{"search_meeting_attachments", setupMeetingLookupTest, RegisterSearchMeetingAttachments, map[string]any{"meeting_kind": "upcoming", "meeting_id": "m"}},
+		{"search_meeting_attachments", func(t *testing.T) *stubLFXAPI {
+			api := setupMeetingLookupTest(t)
+			answerMeetingRecordsOpen(api)
+			return api
+		}, RegisterSearchMeetingAttachments, map[string]any{"meeting_kind": "upcoming", "meeting_id": "m"}},
 		{"search_mailing_lists", setupMailingListTest, RegisterSearchMailingLists, map[string]any{"project_uid": "p"}},
 		{"search_projects", setupProjectTest, RegisterSearchProjects, map[string]any{"name": "p"}},
 	} {

@@ -163,6 +163,9 @@ type Clients struct {
 	Project     *projectservice.Client
 	QuerySvc    *querysvc.Client
 	AccessCheck *AccessCheckClient
+	// MeetingText reads the meeting service's transcript and attachment
+	// text routes (see MeetingTextClient).
+	MeetingText *MeetingTextClient
 
 	tokenExchangeClient *TokenExchangeClient
 
@@ -211,6 +214,8 @@ func NewClients(_ context.Context, cfg ClientConfig) (*Clients, error) {
 	if cfg.DebugLogger != nil {
 		httpClient = newDebugTransportClient(httpClient, cfg.DebugLogger)
 	}
+
+	clients.MeetingText = NewMeetingTextClient(cfg.APIDomain, httpClient)
 
 	// Initialize committee service client.
 	committeeURL, err := url.Parse(cfg.APIDomain + "/committees")

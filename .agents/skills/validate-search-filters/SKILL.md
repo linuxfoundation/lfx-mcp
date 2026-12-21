@@ -172,7 +172,9 @@ earlier pass of this skill):
 | `get_meeting`                      | `v1_meeting`                  | `uid` (single record) | TagsAll            | `meeting_id:<id>` (was `Filters: uid:<id>`, unsupported by `data.uid`) |
 | `get_meeting_registrant`           | `v1_meeting_registrant`       | `uid` (single record) | Filters            | `uid:<id>` — matches `data.uid`, populated |
 | `get_past_meeting_participant`     | `v1_past_meeting_participant` | `uid` (single record) | Filters            | `uid:<id>` — matches `data.uid`, populated |
-| `get_past_meeting_summary`         | `v1_past_meeting_summary`     | `uid` (single record) | TagsAll            | `past_meeting_summary_id:<id>` (was `Filters: uid:<id>`, unsupported by `data.uid`) |
+| `read_meeting_material` (summary)  | `v1_past_meeting_summary`     | `uid` (single record) | TagsAll            | `past_meeting_summary_id:<id>` (was `Filters: uid:<id>`, unsupported by `data.uid`) |
+| `read_meeting_material` (attachment) | `v1_past_meeting_attachment` / `v1_meeting_attachment` | `uid` (single record) | TagsAll | `past_meeting_attachment_uid:<id>` / `meeting_attachment_uid:<id>` |
+| `get_past_meeting` (materials)     | `v1_past_meeting_summary`, `v1_past_meeting_attachment`, `v1_meeting_attachment` | parent | Parent | `past_meeting:<id>`; `meeting:<meeting_id>` |
 
 ## Step 3 — Fetch indexer contracts
 

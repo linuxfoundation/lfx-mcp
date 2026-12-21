@@ -440,7 +440,9 @@ func dataStrings(resources []*querysvc.Resource, key string) []string {
 //   - v1_meeting_attachment and v1_past_meeting_attachment: the same rule
 //     with the attachment's own fields (attachmentCountFilterFields and
 //     attachmentCountDateFields): its creator, editor and uploader are user
-//     references no screen renders.
+//     references no screen renders. A count that names a meeting whose
+//     materials the caller is not shown (attachmentParentCountGate) is
+//     refused.
 func peopleCountGate(ctx context.Context, clients *lfxv2.Clients, tokenInfo *auth.TokenInfo, args CountLFXResourcesArgs) (refusal string, err error) {
 	hasPersonFilter := args.Name != "" || len(args.FiltersOr) > 0 || len(args.FiltersAll) > 0
 	hasDateRange := args.DateField != "" || args.DateFrom != "" || args.DateTo != ""
@@ -499,9 +501,72 @@ func peopleCountGate(ctx context.Context, clients *lfxv2.Clients, tokenInfo *aut
 	case meetingResourceType, pastMeetingResourceType:
 		return ownFieldsCountGate(args, "the meeting's own fields", meetingCountFilterFields, meetingCountDateFields), nil
 	case meetingAttachmentResourceType, pastMeetingAttachmentResourceType:
-		return ownFieldsCountGate(args, "the attachment's own fields", attachmentCountFilterFields, attachmentCountDateFields), nil
+		if refusal := ownFieldsCountGate(args, "the attachment's own fields", attachmentCountFilterFields, attachmentCountDateFields); refusal != "" {
+			return refusal, nil
+		}
+		return attachmentParentCountGate(ctx, clients, tokenInfo, args)
 	}
 	return "", nil
+}
+
+// attachmentCountWithheldAllowed is the form an attachment count takes when
+// it names a meeting whose materials the caller is not shown, worded as the
+// registrant count's is.
+const attachmentCountWithheldAllowed = "parent=meeting:<id> or past_meeting:<id>, or a meeting_id or meeting_and_occurrence_id term, only for a meeting whose materials LFX Self Serve shows you"
+
+// attachmentParentCountGate refuses an attachment count that names, in its
+// parent, its tags or its filters, a meeting or past meeting whose
+// attachments the caller is not shown.
+//
+// Known gap: the attachments of a meeting set to "Invited guests only" are
+// shown only with full access, as LFX Self Serve shows them (see
+// pastMeetingMaterialsWithheld and meetingMaterialsWithheld). Self Serve
+// applies it in hasMeetingFullAccess and checkPastMeetingAccess; remove it
+// with the gap in meeting_material_access.go.
+func attachmentParentCountGate(ctx context.Context, clients *lfxv2.Clients, tokenInfo *auth.TokenInfo, args CountLFXResourcesArgs) (string, error) {
+	meetingIDs, pastMeetingIDs := countNamedMeetings(args)
+	withheld, err := meetingMaterialsWithheld(ctx, clients, tokenInfo, meetingIDs)
+	if err != nil {
+		return "", err
+	}
+	pastWithheld, err := withheldPastMeetings(ctx, clients, tokenInfo, pastMeetingIDs)
+	if err != nil {
+		return "", err
+	}
+	if len(withheld) > 0 || len(pastWithheld) > 0 {
+		return countRefusal(args.Type, attachmentCountWithheldAllowed), nil
+	}
+	return "", nil
+}
+
+// countNamedMeetings returns the meeting ids and past meeting ids a count
+// names: a meeting: or past_meeting: parent, and every meeting_id: or
+// meeting_and_occurrence_id: term of its tags, tags_all, filters_or and
+// filters_all, trimmed as the query service trims them.
+func countNamedMeetings(args CountLFXResourcesArgs) (meetingIDs, pastMeetingIDs []string) {
+	add := func(field, value string) {
+		value = strings.TrimSpace(value)
+		if value == "" {
+			return
+		}
+		switch strings.TrimSpace(field) {
+		case "meeting", "meeting_id":
+			meetingIDs = append(meetingIDs, value)
+		case "past_meeting", "meeting_and_occurrence_id":
+			pastMeetingIDs = append(pastMeetingIDs, value)
+		}
+	}
+	if field, value, ok := strings.Cut(args.Parent, ":"); ok {
+		add(field, value)
+	}
+	for _, terms := range [][]string{args.Tags, args.TagsAll, args.FiltersOr, args.FiltersAll} {
+		for _, term := range terms {
+			if field, value, ok := strings.Cut(term, ":"); ok {
+				add(field, value)
+			}
+		}
+	}
+	return dedupeStrings(meetingIDs), dedupeStrings(pastMeetingIDs)
 }
 
 // ownFieldsCountGate refuses a count whose filters_or / filters_all name a
@@ -577,7 +642,7 @@ var PeopleToolNames = []string{
 	"search_meetings", "get_meeting",
 	"search_past_meeting_participants", "get_past_meeting_participant",
 	"search_past_meetings", "get_past_meeting",
-	"search_past_meeting_summaries", "get_past_meeting_summary",
+	"search_past_meeting_summaries",
 	"search_meeting_attachments",
 	"search_mailing_list_members", "get_mailing_list_member",
 }

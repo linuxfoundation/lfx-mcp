@@ -286,6 +286,7 @@ func pastMeetingDocWith(occurrenceID, visibility string, restricted bool, commit
 // refusal names every accepted one.
 func TestCountLFXResources_AttachmentFiltersAreAllowlisted(t *testing.T) {
 	api := setupCountTest(t)
+	answerMeetingRecordsOpen(api)
 	var cases []countArgsCase
 	for _, typ := range []string{meetingAttachmentResourceType, pastMeetingAttachmentResourceType} {
 		cases = append(cases, []countArgsCase{

@@ -612,9 +612,8 @@ its shape depends on `count_only`, so its `Out` is `any` and it publishes no
 value as its JSON text, with the same `warnings` key.
 
 Lookups by UID that go through the query service (`get_meeting`,
-`get_meeting_registrant`, `get_past_meeting_participant`,
-`get_past_meeting_summary`) cannot tell a missing record from one the caller
-may not view either. On an empty answer they return the shared
+`get_meeting_registrant`, `get_past_meeting_participant`) cannot tell a
+missing record from one the caller may not view either. On an empty answer they return the shared
 `lookupNotVisibleMessage`, never a bare "not found": no such record is
 visible to the caller, it may not exist or may not be shared with them, and
 they can check the UID or ask someone with access. A lookup that calls an
@@ -624,7 +623,55 @@ which reads the meeting service) reports that service's 404 through
 [Upstream HTTP status](#upstream-http-status)).
 `get_past_meeting` reads its recording and transcript from the query service;
 when either is absent it adds a note saying none is visible to the caller,
-next to its existing fetch-failure warnings.
+next to its existing fetch-failure warnings. It then lists the past meeting's
+materials (`meeting_material.go`): its summary, its own attachments and the
+series' attachments that apply to it (series-wide, or of its occurrence),
+read one after another as the caller, up to 50 records per source, with a
+warning when a source fails or has more. A missing summary or attachment adds
+no note: an absent item is simply not listed. Attachment records are dropped
+and trimmed as `search_meeting_attachments` drops and trims them.
+
+`read_meeting_material` returns a material's text and nothing of its record.
+The transcript and file text are read and paged by the meeting service's
+text routes (`/itx/past_meetings/{id}/transcript`, and
+`/attachments/{attachment_id}/text` under a past meeting or a meeting), which
+check access and page; the tool passes `offset` and `limit` through and never
+pages or extracts text itself. `lfxv2.MeetingTextClient` calls them, written
+by hand like the access-check client so that they need no newer
+meeting-service module than the other meeting tools, through the same
+token-adding HTTP client as the generated clients. A
+failure the service explains (no transcript, a file type it cannot read, a
+file no longer stored, try again) is shown with the service's own message.
+The summary is read whole from the query service by its lookup tag; an
+attachment is first found in the query service by its uid tag, which gives
+its parent and so the route to call. Nothing is read when the caller cannot
+see the record.
+
+Without full view, a meeting's materials (recording, transcript, AI summary,
+attachments) follow LFX Self Serve's screen, not only the index, in two
+ways. A meeting set to "Invited guests only" (`restricted`) shows them only
+to a caller with full access to it, with the relations Self Serve checks
+(`hasMeetingFullAccess`, and `checkPastMeetingAccess` on its server): for a
+past meeting an organizer, a host, invitee or attendee, a member of one of
+its committees, or a registrant of its meeting; for an upcoming meeting an
+organizer or a registrant. And a meeting whose record the caller cannot read
+(an index lag included) shows none, as Self Serve shows a meeting's
+materials only to a caller with full access to it. A meeting the caller can
+read that is not restricted, public or private, is not narrowed by this
+rule. The rule lives in `meeting_material_access.go` and is a known gap
+(above): `get_past_meeting` then lists no recording, transcript or
+materials, with the same notes as for none visible, and lists the series'
+attachments only when the meeting itself is not withheld;
+`read_meeting_material` answers as for a material not visible (the
+transcript with the route's 404 text); `search_past_meeting_summaries` and
+`search_meeting_attachments` return an empty page for such a meeting named,
+and drop its records from a project page; and `count_lfx_resources` refuses
+an attachment count that names such a meeting (its parent, or a
+`meeting_id` or `meeting_and_occurrence_id` term), worded as the registrant
+count's refusal. A caller with full view is not narrowed; a material record
+without its parent's id (which the indexer contract always publishes) is not
+shown without full view; a failed check fails closed with
+`peopleVisibilityUnavailableMessage`.
 
 ### Tool Annotations
 

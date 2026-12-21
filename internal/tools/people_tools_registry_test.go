@@ -178,6 +178,7 @@ var peopleTools = []peopleToolCase{
 			api.Respond(pastMeetingPath, pastMeetingBody)
 			api.Respond(resourcesPath, singleResourcePage("v1_past_meeting_recording", "rec-1", `{"uid": "rec-1", "host_email": "host@example.test", "created_by": {"email": "creator@example.test"}}`))
 			api.Respond(resourcesPath, singleResourcePage("v1_past_meeting_transcript", "tr-1", `{"uid": "tr-1", "host_email": "host@example.test", "updated_by": {"email": "editor@example.test"}}`))
+			respondNoPastMeetingMaterials(api)
 		},
 		call: func(ctx context.Context) (*mcp.CallToolResult, any, error) {
 			return handleGetPastMeeting(ctx, stubCallToolRequest(), GetPastMeetingArgs{UID: "past-1"})
@@ -192,17 +193,6 @@ var peopleTools = []peopleToolCase{
 		},
 		call: func(ctx context.Context) (*mcp.CallToolResult, any, error) {
 			return handleSearchPastMeetingSummaries(ctx, stubCallToolRequest(), SearchPastMeetingSummariesArgs{ProjectUID: "P1"})
-		},
-		emails:   []string{"host@example.test", "creator@example.test", "editor@example.test"},
-		fixtures: []string{summaryDoc},
-	},
-	{
-		name: "get_past_meeting_summary",
-		setup: func(_ *testing.T, api *stubLFXAPI, _ bool) {
-			api.Respond(resourcesPath, page([]string{summaryDoc}, ""))
-		},
-		call: func(ctx context.Context) (*mcp.CallToolResult, any, error) {
-			return handleGetPastMeetingSummary(ctx, stubCallToolRequest(), GetPastMeetingSummaryArgs{UID: "sum-1"})
 		},
 		emails:   []string{"host@example.test", "creator@example.test", "editor@example.test"},
 		fixtures: []string{summaryDoc},
@@ -472,7 +462,6 @@ func registerPeopleTools(s *mcp.Server, groups bool) {
 	RegisterSearchPastMeetings(s, groups)
 	RegisterGetPastMeeting(s)
 	RegisterSearchPastMeetingSummaries(s)
-	RegisterGetPastMeetingSummary(s)
 	RegisterSearchMeetingAttachments(s)
 	RegisterSearchMailingListMembers(s)
 	RegisterGetMailingListMember(s)
